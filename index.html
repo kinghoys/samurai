@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Greybox Parkour Prototype</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+
+    <div id="hud">
+      <div class="hud-top-wrap">
+        <div class="hud-top">
+          <div class="pill brand-pill">
+            <span class="dot"></span>
+            <span>GREYBOX PARKOUR</span>
+          </div>
+
+          <div class="hud-stats">
+            <div class="pill stat-pill">
+              <span class="label">WEAPON</span>
+              <button id="btn-weapon" class="weapon-btn" title="Switch Weapon (1 / 2 / 3)">[1] KATANA</button>
+            </div>
+            <div class="pill stat-pill">
+              <span class="label">STATE</span>
+              <span id="state-value" class="value state-tag">READY</span>
+            </div>
+            <div class="pill stat-pill">
+              <span class="label">BEACONS</span>
+              <span id="beacon-count" class="value">0 / 6</span>
+            </div>
+            <div class="pill stat-pill">
+              <span class="label">TIME</span>
+              <span id="timer-value" class="value">00:00.0</span>
+            </div>
+          </div>
+
+          <div class="hud-actions">
+            <button id="btn-multi" class="btn" title="Multiplayer Mode (P)">Multi: OFF [P]</button>
+            <button id="btn-view" class="btn active" title="Toggle 1st / 3rd Person View (V)">View: 3RD [V]</button>
+            <button id="btn-tilt" class="btn active" title="Toggle Tilt-Shift Blur (T)">Tilt-Shift: ON</button>
+            <button id="btn-sound" class="btn active" title="Toggle Sound (M)">Sound: ON</button>
+            <button id="btn-settings" class="btn" title="Open Settings">Settings</button>
+            <button id="btn-home" class="btn" title="Home Screen (Esc)">Menu [Esc]</button>
+            <button id="btn-reset" class="btn" title="Restart Course (R)">Reset [R]</button>
+          </div>
+        </div>
+
+        <div id="multi-panel" class="multi-panel hidden">
+          <div class="multi-header">
+            <div class="multi-title">
+              <span id="multi-dot" class="multi-dot"></span>
+              <span id="multi-status">OFFLINE</span>
+            </div>
+            <span id="multi-ping" class="multi-ping">P2P</span>
+          </div>
+
+          <div class="multi-form">
+            <input id="input-name" class="multi-input" type="text" maxlength="16" placeholder="Ninja Name" />
+            <input id="input-room" class="multi-input room-input" type="text" maxlength="12" placeholder="ROOM" />
+          </div>
+
+          <div class="multi-btns">
+            <button id="btn-multi-join" class="btn primary small-btn">Join Room</button>
+            <button id="btn-multi-host" class="btn small-btn">New Room</button>
+            <button id="btn-multi-copy" class="btn small-btn">Copy Link</button>
+            <button id="btn-multi-leave" class="btn small-btn danger-btn">Leave</button>
+          </div>
+
+          <div class="multi-hp-wrap">
+            <div class="multi-hp-label">
+              <span>HP</span>
+              <span id="multi-hp-text">100 / 100</span>
+            </div>
+            <div class="multi-hp-track">
+              <div id="multi-hp-fill" class="multi-hp-fill" style="width: 100%"></div>
+            </div>
+          </div>
+
+          <div id="multi-roster" class="multi-roster"></div>
+        </div>
+      </div>
+
+      <div id="crosshair" class="crosshair hidden"></div>
+      <div id="toast" class="toast hidden"></div>
+
+      <div id="victory-banner" class="victory hidden">
+        <div class="victory-card">
+          <div class="victory-tag">PROTOTYPE COURSE CLEARED</div>
+          <h2 id="victory-time">00:00.0</h2>
+          <p id="victory-best">Best: 00:00.0</p>
+          <button id="btn-play-again" class="btn primary">Run Again [R]</button>
+        </div>
+      </div>
+
+      <div class="hud-bottom" id="hud-bottom">
+        <div class="controls-bar">
+          <span><kbd>WASD</kbd> Move</span>
+          <span><kbd>Space</kbd> Jump / Climb</span>
+          <span><kbd>Shift</kbd> Dash / Sprint</span>
+          <span><kbd>C</kbd> Sneak / Prone</span>
+          <span><kbd>LMB</kbd> Hold Draw / Slash</span>
+          <span><kbd>RMB</kbd> Cancel Bow / Orbit</span>
+          <span><kbd>V</kbd> 1st/3rd View</span>
+          <span><kbd>P</kbd> Multi</span>
+          <span><kbd>1</kbd>–<kbd>9</kbd> Weapon</span>
+          <span><kbd>Esc</kbd> Menu</span>
+          <span><kbd>R</kbd> Reset</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Home Screen Overlay -->
+    <div id="home-screen" class="overlay-screen">
+      <div class="home-card">
+        <div class="home-badge">
+          <span class="dot"></span>
+          <span>NINJA PARKOUR &amp; STEALTH ARENA</span>
+          <span id="home-best-time" class="home-best">BEST: --:--.-</span>
+        </div>
+
+        <h1 class="home-title">GREYBOX PARKOUR</h1>
+        <p class="home-sub">
+          Wall-run across gaps, vanish into tall &amp; low grass, switch between 3rd-person diorama &amp; 1st-person combat, or duel friends online.
+        </p>
+
+        <div class="home-actions">
+          <button id="btn-home-play" class="btn primary home-play-btn">PLAY SOLO</button>
+          <button id="btn-home-settings" class="btn home-sec-btn">SETTINGS</button>
+        </div>
+
+        <div class="home-loadout">
+          <div class="home-group">
+            <span class="home-label">LOADOUT WEAPON (KEYS 1–9)</span>
+            <div class="seg-group weapon-grid" id="home-weapon-picks">
+              <button class="seg-btn active" data-weapon="katana">[1] Katana</button>
+              <button class="seg-btn" data-weapon="twin">[2] Twin Daggers</button>
+              <button class="seg-btn" data-weapon="odachi">[3] Odachi</button>
+              <button class="seg-btn" data-weapon="estoc">[4] Estoc</button>
+              <button class="seg-btn" data-weapon="axe">[5] Battle Axe</button>
+              <button class="seg-btn" data-weapon="hammer">[6] War Hammer</button>
+              <button class="seg-btn" data-weapon="saber">[7] Saber</button>
+              <button class="seg-btn" data-weapon="mace">[8] War Mace</button>
+              <button class="seg-btn" data-weapon="bow">[9] Astral Bow</button>
+            </div>
+          </div>
+
+          <div class="home-group">
+            <span class="home-label">CAMERA VIEW</span>
+            <div class="seg-group" id="home-view-picks">
+              <button class="seg-btn active" data-view="3rd">3rd Person</button>
+              <button class="seg-btn" data-view="1st">1st Person</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="home-multi-box">
+          <div class="home-multi-head">
+            <span class="home-label">PLAY WITH FRIENDS (ONLINE P2P)</span>
+            <span class="home-multi-note">Works across states via invite link</span>
+          </div>
+          <div class="home-multi-row">
+            <input id="home-name" class="multi-input" type="text" maxlength="16" placeholder="Ninja Name" />
+            <input id="home-room" class="multi-input room-input" type="text" maxlength="12" placeholder="ROOM" />
+            <button id="btn-home-host" class="btn primary small-btn">Host Room</button>
+            <button id="btn-home-join" class="btn small-btn">Join Room</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="overlay-screen hidden">
+      <div class="settings-card">
+        <div class="settings-head">
+          <div>
+            <div class="settings-kicker">SYSTEM PREFERENCES</div>
+            <h2>SETTINGS</h2>
+          </div>
+          <button id="btn-settings-close" class="btn">Done</button>
+        </div>
+
+        <div class="settings-grid">
+          <div class="settings-section">
+            <h3>Controls &amp; Camera</h3>
+
+            <label class="setting-row">
+              <span>Mouse Sensitivity <strong id="val-sens">1.0x</strong></span>
+              <input id="set-sens" type="range" min="0.4" max="2.5" step="0.1" value="1.0" />
+            </label>
+
+            <label class="setting-row">
+              <span>1st-Person FOV <strong id="val-fov">78°</strong></span>
+              <input id="set-fov" type="range" min="68" max="100" step="2" value="78" />
+            </label>
+
+            <div class="setting-row toggle-row">
+              <span>Invert Look Y (1st Person)</span>
+              <button id="set-invert-y" class="btn small-toggle">OFF</button>
+            </div>
+
+            <div class="setting-row toggle-row">
+              <span>Default View Mode</span>
+              <button id="set-default-view" class="btn small-toggle active">3RD PERSON</button>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <h3>Graphics &amp; Audio</h3>
+
+            <div class="setting-row toggle-row">
+              <span>Tilt-Shift Miniature Blur</span>
+              <button id="set-tilt" class="btn small-toggle active">ON</button>
+            </div>
+
+            <div class="setting-row toggle-row">
+              <span>Dynamic Shadows</span>
+              <button id="set-shadows" class="btn small-toggle active">ON</button>
+            </div>
+
+            <div class="setting-row toggle-row">
+              <span>Render Quality</span>
+              <button id="set-quality" class="btn small-toggle active">HIGH</button>
+            </div>
+
+            <div class="setting-row toggle-row">
+              <span>Sound Effects</span>
+              <button id="set-sound" class="btn small-toggle active">ON</button>
+            </div>
+
+            <label class="setting-row">
+              <span>Master Volume <strong id="val-vol">85%</strong></span>
+              <input id="set-vol" type="range" min="0" max="100" step="5" value="85" />
+            </label>
+
+            <div class="setting-row toggle-row">
+              <span>Bottom Controls Bar</span>
+              <button id="set-hints" class="btn small-toggle active">ON</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-footer">
+          <button id="btn-settings-defaults" class="btn danger-btn">Reset Defaults</button>
+          <button id="btn-settings-apply" class="btn primary">Save &amp; Back</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

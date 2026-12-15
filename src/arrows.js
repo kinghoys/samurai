@@ -1,0 +1,218 @@
+import * as THREE from 'three';
+
+/**
+ * Manages luminous Mythical Bow arrows & range collision against walls, targets,
+ * sentinel enemies, and remote multiplayer players.
+ */
+export function createArrowSystem(scene) {
+  const arrows = [];
+  const shaftGeom = new THREE.CylinderGeometry(0.014, 0.01, 0.62, 6);
+  shaftGeom.rotateX(Math.PI * 0.5);
+  const tipGeom = new THREE.ConeGeometry(0.042, 0.14, 6);
+  tipGeom.rotateX(Math.PI * 0.5);
+  const fletchGeom = new THREE.BoxGeometry(0.09, 0.015, 0.14);
+
+  function spawnArrow({
+    x,
+    y,
+    z,
+    dirX,
+    dirY,
+    dirZ,
+    speed = 44,
+    damage = 2,
+    knockback = 11,
+    color = 0x45e8ff,
+    accentColor = 0xffe066,
+    isNova = false,
+  }) {
+    const group = new THREE.Group();
+    const shaftMat = new THREE.MeshBasicMaterial({ color: accentColor });
+    const glowMat = new THREE.MeshBasicMaterial({ color });
+
+    const shaft = new THREE.Mesh(shaftGeom, shaftMat);
+    const tip = new THREE.Mesh(tipGeom, glowMat);
+    tip.position.z = 0.34;
+    const fletch = new THREE.Mesh(fletchGeom, glowMat);
+    fletch.position.z = -0.25;
+    const fletch2 = fletch.clone();
+    fletch2.rotation.z = Math.PI * 0.5;
+
+    group.add(shaft, tip, fletch, fletch2);
+    if (isNova) {
+      group.scale.setScalar(1.3);
+    }
+
+    group.position.set(x, y, z);
+    const len = Math.hypot(dirX, dirY, dirZ) || 1;
+    const vx = (dirX / len) * speed;
+    const vy = (dirY / len) * speed;
+    const vz = (dirZ / len) * speed;
+
+    group.lookAt(x + vx, y + vy, z + vz);
+    scene.add(group);
+
+    arrows.push({
+      mesh: group,
+      shaftMat,
+      glowMat,
+      x,
+      y,
+      z,
+      vx,
+      vy,
+      vz,
+      damage,
+      knockback,
+      color,
+      isNova,
+      life: 2.2,
+      stuck: false,
+    });
+  }
+
+  function step(dt, { colliders, targets, vfx, enemySystem, multiplayer, sound, onTargetHit, onEnemyHit, onWallHit }) {
+    for (let i = arrows.length - 1; i >= 0; i--) {
+      const a = arrows[i];
+      a.life -= dt;
+      if (a.life <= 0) {
+        scene.remove(a.mesh);
+        a.shaftMat.dispose();
+        a.glowMat.dispose();
+        arrows.splice(i, 1);
+        continue;
+      }
+
+      if (a.stuck) continue;
+
+      const prevX = a.x;
+      const prevY = a.y;
+      const prevZ = a.z;
+
+      a.vy -= 4.8 * dt;
+      a.x += a.vx * dt;
+      a.y += a.vy * dt;
+      a.z += a.vz * dt;
+      a.mesh.position.set(a.x, a.y, a.z);
+      a.mesh.lookAt(a.x + a.vx, a.y + a.vy, a.z + a.vz);
+
+      if (Math.random() < 0.7) {
+        vfx.spawnSparks(a.x, a.y, a.z, {
+          count: 1,
+          color: a.color,
+          speed: 1.2,
+          up: 0.3,
+          life: 0.14,
+          scale: a.isNova ? 1.15 : 0.75,
+        });
+      }
+
+      const speed = Math.hypot(a.vx, a.vy, a.vz) || 1;
+      const aimX = a.vx / speed;
+      const aimZ = a.vz / speed;
+
+      // 1. Check practice targets
+      let hitSomething = false;
+      for (const t of targets) {
+        if (t.cooldown > 0) continue;
+        const dx = t.x - a.x;
+        const dz = t.z - a.z;
+        const dy = t.y - a.y;
+        if (dx * dx + dz * dz < 1.15 * 1.15 && Math.abs(dy) < 1.3) {
+          onTargetHit?.(t, a);
+          hitSomething = true;
+          break;
+        }
+      }
+      if (hitSomething) {
+        a.life = 0;
+        continue;
+      }
+
+      // 2. Check Sentinels
+      if (enemySystem) {
+        const hits = enemySystem.resolveSlash(
+          a.x,
+          a.y - 0.85,
+          a.z,
+          aimX,
+          aimZ,
+          1.25,
+          a.knockback,
+          a.damage,
+          a.isNova,
+          onWallHit,
+          false
+        );
+        if (hits.length > 0) {
+          onEnemyHit?.(hits, a);
+          a.life = 0;
+          continue;
+        }
+      }
+
+      // 3. Check Multiplayer remote players
+      if (multiplayer) {
+        const pvpHits = multiplayer.resolvePlayerSlash(
+          a.x,
+          a.y - 0.85,
+          a.z,
+          aimX,
+          aimZ,
+          1.15,
+          a.knockback,
+          a.damage,
+          a.isNova,
+          false
+        );
+        if (pvpHits.length > 0) {
+          onEnemyHit?.(pvpHits, a);
+          a.life = 0;
+          continue;
+        }
+      }
+
+      // 4. Check floor / colliders (embed arrow briefly!)
+      if (a.y <= 0.04) {
+        a.y = 0.04;
+        a.mesh.position.y = 0.04;
+        a.stuck = true;
+        a.life = Math.min(a.life, 0.55);
+        vfx.spawnRing(a.x, 0.06, a.z, { color: a.color, startScale: 0.2, endScale: a.isNova ? 2.8 : 1.4, life: 0.24 });
+        vfx.spawnSparks(a.x, 0.12, a.z, { count: a.isNova ? 12 : 6, color: a.color, speed: 4.5, up: 2.4, life: 0.26 });
+        if (a.isNova) sound?.playSwordHit?.();
+        continue;
+      }
+
+      for (const c of colliders) {
+        if (
+          a.x >= c.minX &&
+          a.x <= c.maxX &&
+          a.y >= c.minY &&
+          a.y <= c.maxY &&
+          a.z >= c.minZ &&
+          a.z <= c.maxZ
+        ) {
+          // Step back slightly so fletch sticks out cleanly
+          a.x = prevX;
+          a.y = prevY;
+          a.z = prevZ;
+          a.mesh.position.set(a.x, a.y, a.z);
+          a.stuck = true;
+          a.life = Math.min(a.life, 0.65);
+          vfx.spawnSparks(a.x, a.y, a.z, { count: a.isNova ? 14 : 6, color: a.color, speed: 4.2, up: 1.8, life: 0.25 });
+          if (a.isNova) {
+            vfx.spawnRing(a.x, a.y, a.z, { color: a.color, startScale: 0.25, endScale: 2.5, life: 0.25 });
+            sound?.playSwordHit?.();
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  return {
+    spawnArrow,
+    step,
+  };
+}
