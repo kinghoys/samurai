@@ -25,6 +25,11 @@ export function createArrowSystem(scene) {
     color = 0x45e8ff,
     accentColor = 0xffe066,
     isNova = false,
+    authoritativePvp = false,
+    cosmeticPvp = false,
+    shooterId = null,
+    rewindMs = 0,
+    ignoreLocalWorld = false,
   }) {
     const group = new THREE.Group();
     const shaftMat = new THREE.MeshBasicMaterial({ color: accentColor });
@@ -66,6 +71,11 @@ export function createArrowSystem(scene) {
       knockback,
       color,
       isNova,
+      authoritativePvp,
+      cosmeticPvp,
+      shooterId,
+      rewindMs,
+      ignoreLocalWorld,
       life: 2.2,
       stuck: false,
     });
@@ -111,17 +121,19 @@ export function createArrowSystem(scene) {
       const aimX = a.vx / speed;
       const aimZ = a.vz / speed;
 
-      // 1. Check practice targets
+      // 1. Check practice targets (skipped for remote observer arrows)
       let hitSomething = false;
-      for (const t of targets) {
-        if (t.cooldown > 0) continue;
-        const dx = t.x - a.x;
-        const dz = t.z - a.z;
-        const dy = t.y - a.y;
-        if (dx * dx + dz * dz < 1.15 * 1.15 && Math.abs(dy) < 1.3) {
-          onTargetHit?.(t, a);
-          hitSomething = true;
-          break;
+      if (!a.ignoreLocalWorld) {
+        for (const t of targets) {
+          if (t.cooldown > 0) continue;
+          const dx = t.x - a.x;
+          const dz = t.z - a.z;
+          const dy = t.y - a.y;
+          if (dx * dx + dz * dz < 1.15 * 1.15 && Math.abs(dy) < 1.3) {
+            onTargetHit?.(t, a);
+            hitSomething = true;
+            break;
+          }
         }
       }
       if (hitSomething) {
@@ -129,8 +141,8 @@ export function createArrowSystem(scene) {
         continue;
       }
 
-      // 2. Check Sentinels
-      if (enemySystem) {
+      // 2. Check Sentinels (skipped for remote observer arrows)
+      if (enemySystem && !a.ignoreLocalWorld) {
         const hits = enemySystem.resolveSlash(
           a.x,
           a.y - 0.85,
@@ -151,24 +163,45 @@ export function createArrowSystem(scene) {
         }
       }
 
-      // 3. Check Multiplayer remote players
-      if (multiplayer) {
-        const pvpHits = multiplayer.resolvePlayerSlash(
-          a.x,
-          a.y - 0.85,
-          a.z,
-          aimX,
-          aimZ,
-          1.15,
-          a.knockback,
-          a.damage,
-          a.isNova,
-          false
-        );
-        if (pvpHits.length > 0) {
-          onEnemyHit?.(pvpHits, a);
-          a.life = 0;
-          continue;
+      // 3. Check Multiplayer remote players (Host-Authoritative Lag-Compensated Rewind when active!)
+      if (multiplayer && !a.cosmeticPvp) {
+        if (a.authoritativePvp && multiplayer.resolveLagCompensatedArrow) {
+          const pvpRes = multiplayer.resolveLagCompensatedArrow({
+            x: a.x,
+            y: a.y,
+            z: a.z,
+            aimX,
+            aimZ,
+            hitRadius: 1.15,
+            knockback: a.knockback,
+            damage: a.damage,
+            isHeavy: a.isNova,
+            shooterId: a.shooterId,
+            rewindMs: a.rewindMs,
+          });
+          if (pvpRes?.hits?.length > 0 || pvpRes?.parried) {
+            if (pvpRes.hits?.length > 0) onEnemyHit?.(pvpRes.hits, a);
+            a.life = 0;
+            continue;
+          }
+        } else {
+          const pvpHits = multiplayer.resolvePlayerSlash(
+            a.x,
+            a.y - 0.85,
+            a.z,
+            aimX,
+            aimZ,
+            1.15,
+            a.knockback,
+            a.damage,
+            a.isNova,
+            false
+          );
+          if (pvpHits.length > 0) {
+            onEnemyHit?.(pvpHits, a);
+            a.life = 0;
+            continue;
+          }
         }
       }
 

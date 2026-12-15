@@ -364,6 +364,13 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && !e.repeat) {
     resetCourse();
   }
+  if (e.code === 'KeyF' && !e.repeat) {
+    if (!currentWeapon.isRanged && player.mode !== 'hang' && player.mode !== 'climb') {
+      guardHeld = true;
+      parryStartMs = performance.now();
+      multiplayer.setGuardState(true, parryStartMs);
+    }
+  }
   if (e.code === 'KeyT' && !e.repeat) {
     toggleTiltShift();
   }
@@ -378,6 +385,10 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'Space') {
     jumpQueuedRelease = true;
   }
+  if (e.code === 'KeyF') {
+    guardHeld = false;
+    multiplayer.setGuardState(false, 0);
+  }
   keys.delete(e.code);
 });
 
@@ -387,6 +398,9 @@ function selectWeapon(id) {
   if (bowState.drawing) {
     cancelBowDraw(true);
   }
+  guardHeld = false;
+  parryStartMs = 0;
+  multiplayer?.setGuardState?.(false, 0);
   currentWeapon = next;
   character.setWeapon(next);
   fpView.setWeapon(next);
@@ -406,6 +420,9 @@ let dashSlashGrace = 0;
 let hitStopTimer = 0;
 let afterimageTimer = 0;
 let wallSplatToastTimer = 0;
+let parryToastTimer = 0;
+let guardHeld = false;
+let parryStartMs = 0;
 
 // Hold-LMB Bow Draw / Release / RMB-Cancel State
 const bowState = {
@@ -470,20 +487,33 @@ function releaseBowShot() {
   for (const ang of spreads) {
     const cosA = Math.cos(ang);
     const sinA = Math.sin(ang);
-    arrowSystem.spawnArrow({
+    const dirX = aimVec.x * cosA - aimVec.z * sinA;
+    const dirY = aimVec.y + 0.02;
+    const dirZ = aimVec.x * sinA + aimVec.z * cosA;
+    const arrowData = {
       x: ox,
       y: oy,
       z: oz,
-      dirX: aimVec.x * cosA - aimVec.z * sinA,
-      dirY: aimVec.y + 0.02,
-      dirZ: aimVec.x * sinA + aimVec.z * cosA,
+      dirX,
+      dirY,
+      dirZ,
       speed,
       damage: dmg,
       knockback: currentWeapon.knockback * (isFull ? 1.25 : isCharged ? 1.0 : 0.65),
       color: col,
       accentColor: 0xffe066,
       isNova: isFull || isDashShot,
+    };
+    arrowSystem.spawnArrow({
+      ...arrowData,
+      authoritativePvp: multiplayer.isConnected && multiplayer.isHost,
+      cosmeticPvp: multiplayer.isConnected && !multiplayer.isHost,
+      shooterId: multiplayer.localId,
+      rewindMs: 0,
     });
+    if (multiplayer.isConnected) {
+      multiplayer.fireArrow(arrowData);
+    }
   }
 
   camState.trauma = Math.min(0.26, camState.trauma + (isFull ? 0.14 : 0.06));
@@ -521,6 +551,9 @@ function handleSwingStart(combo) {
 }
 
 function requestSwordSwing() {
+  guardHeld = false;
+  parryStartMs = 0;
+  multiplayer?.setGuardState?.(false, 0);
   const isDashSlash = player.dashTimer > 0 || dashSlashGrace > 0;
   character.triggerSwing(
     player.mode,
@@ -582,6 +615,9 @@ window.addEventListener('mouseup', (e) => {
 });
 window.addEventListener('blur', () => {
   rmbDown = false;
+  guardHeld = false;
+  parryStartMs = 0;
+  multiplayer?.setGuardState?.(false, 0);
   if (bowState.drawing) cancelBowDraw(true);
 });
 window.addEventListener('mousemove', (e) => {
@@ -680,6 +716,53 @@ const multiplayer = createMultiplayerSystem(scene, vfx, {
     beacons: collectedCount,
   }),
   onStatus: (msg) => showToast(msg),
+  onRemoteArrow: (info) => {
+    arrowSystem.spawnArrow({
+      x: info.x,
+      y: info.y,
+      z: info.z,
+      dirX: info.dirX,
+      dirY: info.dirY,
+      dirZ: info.dirZ,
+      speed: info.speed || 48,
+      damage: info.damage || 2,
+      knockback: info.knockback || 11,
+      color: info.color || 0x45e8ff,
+      accentColor: info.accentColor || 0xffe066,
+      isNova: !!info.isNova,
+      authoritativePvp: !!info.isAuthoritative,
+      cosmeticPvp: !info.isAuthoritative,
+      shooterId: info.shooterId,
+      rewindMs: info.rewindMs || 0,
+      ignoreLocalWorld: true,
+    });
+  },
+  onHitConfirmed: (conf) => {
+    sound.playSwordHit();
+    refreshAirCombat(player, currentWeapon);
+    vfx.spawnRing(conf.x, conf.y - 0.5, conf.z, { color: 0x6ef6ff, startScale: 0.35, endScale: conf.isHeavy ? 3.8 : 2.3, life: 0.28 });
+    vfx.spawnSparks(conf.x, conf.y, conf.z, { count: conf.isHeavy ? 18 : 11, color: 0x6ef6ff, speed: 7.0, up: 3.0, life: 0.32 });
+    camState.trauma = Math.min(0.45, camState.trauma + (conf.isHeavy ? 0.26 : 0.14));
+  },
+  onParryClash: (clash) => {
+    sound.playParryClash(!!clash.perfect);
+    hitStopTimer = clash.perfect ? 0.068 : 0.04;
+    const col = clash.perfect ? 0xffe066 : 0x52ebff;
+    vfx.spawnSparks(clash.x, clash.y, clash.z, { count: clash.perfect ? 24 : 12, color: col, speed: 8.5, up: 3.4, life: 0.34 });
+    vfx.spawnRing(clash.x, clash.y - 0.1, clash.z, { color: col, startScale: 0.3, endScale: clash.perfect ? 3.8 : 2.2, life: 0.28 });
+    camState.trauma = Math.min(0.55, camState.trauma + (clash.perfect ? 0.36 : 0.18));
+    if (clash.attackerId === multiplayer.localId) {
+      player.vx -= Math.sin(player.yaw) * 4.8;
+      player.vz -= Math.cos(player.yaw) * 4.8;
+      if (clash.perfect) {
+        parryToastTimer = 0.7;
+        showToast(`PARRIED by ${clash.defenderName || 'Ninja'}!`);
+      }
+    } else if (clash.defenderId === multiplayer.localId) {
+      parryToastTimer = 0.75;
+      showToast(clash.perfect ? 'PERFECT PARRY!' : 'BLOCKED!');
+    }
+  },
   onRemoteKO: (info) => {
     sound.playSwordHit();
     vfx.spawnShatter(info.x, info.y + 0.9, info.z, 14, 0xff4a2b);
@@ -701,15 +784,20 @@ const multiplayer = createMultiplayerSystem(scene, vfx, {
     );
   },
   onLocalDamaged: (hit) => {
-    sound.playSwordHit();
-    vfx.spawnSparks(player.x, player.y + 1.0, player.z, { count: 14, color: 0xff5a5f, speed: 6.5, up: 3.0, life: 0.3 });
-    vfx.spawnRing(player.x, player.y + 0.15, player.z, { color: 0xff5a5f, startScale: 0.35, endScale: 2.8, life: 0.28 });
-    camState.trauma = Math.min(0.65, camState.trauma + 0.45);
+    if (!hit.blocked) {
+      sound.playSwordHit();
+      vfx.spawnSparks(player.x, player.y + 1.0, player.z, { count: 14, color: 0xff5a5f, speed: 6.5, up: 3.0, life: 0.3 });
+      vfx.spawnRing(player.x, player.y + 0.15, player.z, { color: 0xff5a5f, startScale: 0.35, endScale: 2.8, life: 0.28 });
+      camState.trauma = Math.min(0.65, camState.trauma + 0.45);
+    }
     player.vx += hit.knockbackX;
     player.vy = Math.max(player.vy, hit.knockbackY);
     player.vz += hit.knockbackZ;
     if (hit.ko) {
       if (bowState.drawing) cancelBowDraw(true);
+      guardHeld = false;
+      parryStartMs = 0;
+      multiplayer.setGuardState(false, 0);
       koTimer = 2.2;
       character.root.visible = false;
       fpView.setVisible(false);
@@ -736,7 +824,7 @@ const multiplayer = createMultiplayerSystem(scene, vfx, {
       elKoBanner.classList.remove('hidden');
       showToast(`KO by ${hit.fromName}!`);
     } else {
-      showToast(`Hit by ${hit.fromName} (-${Math.round(hit.damage)} HP)`);
+      showToast(hit.blocked ? `Blocked ${hit.fromName} (-${Math.round(hit.damage)} HP)` : `Hit by ${hit.fromName} (-${Math.round(hit.damage)} HP)`);
     }
   },
   onChange: (st) => {
@@ -1320,6 +1408,18 @@ renderer.setAnimationLoop(() => {
   if (bowState.releaseTimer > 0) {
     bowState.releaseTimer = Math.max(0, bowState.releaseTimer - realDt);
   }
+  if (parryToastTimer > 0) {
+    parryToastTimer = Math.max(0, parryToastTimer - realDt);
+  }
+
+  const isGuarding =
+    guardHeld &&
+    !currentWeapon.isRanged &&
+    !character.isSwinging &&
+    player.mode !== 'hang' &&
+    player.mode !== 'climb' &&
+    koTimer <= 0;
+  const isParryActive = isGuarding && performance.now() - parryStartMs <= 260;
 
   character.update(
     dt,
@@ -1337,6 +1437,8 @@ renderer.setAnimationLoop(() => {
       yaw: player.yaw,
       maxRunSpeed: PHYSICS_CONFIG.walkSpeed,
       bowDraw: bowState,
+      guarding: isGuarding,
+      parryActive: isParryActive,
     },
     {
       onFootstep(sprint) {
@@ -1508,6 +1610,8 @@ renderer.setAnimationLoop(() => {
     wallrun: player.wallrun,
     weaponId: currentWeapon.id,
     beacons: collectedCount,
+    guarding: isGuarding,
+    parryActive: isParryActive,
     bowDraw: currentWeapon.isRanged
       ? {
           drawing: bowState.drawing,
@@ -1616,15 +1720,23 @@ renderer.setAnimationLoop(() => {
     hidden: isHidden,
     dashing: isDashing,
     bowDraw: bowState,
+    guarding: isGuarding,
+    parryActive: isParryActive,
   });
 
   // Update live movement state pill
   if (koTimer > 0) {
     elState.textContent = 'ELIMINATED';
     elState.style.color = '#ff5a5f';
+  } else if (parryToastTimer > 0) {
+    elState.textContent = 'PARRY CLASH!';
+    elState.style.color = '#ffe066';
   } else if (wallSplatToastTimer > 0) {
     elState.textContent = 'WALL-SPLAT!';
     elState.style.color = '#ffd166';
+  } else if (isGuarding) {
+    elState.textContent = isParryActive ? 'PARRY STANCE' : 'GUARD';
+    elState.style.color = isParryActive ? '#ffe066' : '#38e8ff';
   } else if (bowState.drawing && currentWeapon.isRanged) {
     const pct = Math.round(bowState.charge * 100);
     elState.textContent = pct >= 85 ? 'FULL DRAW [RMB CANCEL]' : `DRAWING ${pct}%`;

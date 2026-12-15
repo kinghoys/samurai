@@ -171,15 +171,15 @@ export function createFirstPersonViewmodel(camera) {
     root.visible = v;
   }
 
-  function update(dt, { horizSpeed, mode, stance, hidden, dashing, bowDraw }) {
+  function update(dt, { horizSpeed, mode, stance, hidden, dashing, bowDraw, guarding = false, parryActive = false }) {
     if (!root.visible) return;
 
-    const rate = 1 - Math.exp(-(currentStyle === 'bow' && (bowDraw?.drawing || (bowDraw?.releaseTimer || 0) > 0) ? 26 : 18) * dt);
+    const rate = 1 - Math.exp(-(guarding || (currentStyle === 'bow' && (bowDraw?.drawing || (bowDraw?.releaseTimer || 0) > 0)) ? 26 : 18) * dt);
     bobPhase += dt * (horizSpeed > 0.35 ? 8.5 + horizSpeed * 0.45 : 2.2);
     const bobX = Math.cos(bobPhase * 0.5) * (horizSpeed > 0.35 ? 0.018 : 0.004);
     const bobY = Math.abs(Math.sin(bobPhase)) * (horizSpeed > 0.35 ? 0.022 : 0.005);
 
-    edgeMat.emissiveIntensity = hidden ? 0.22 : 0.9;
+    edgeMat.emissiveIntensity = hidden ? 0.22 : parryActive ? 1.85 : guarding ? 1.2 : 0.9;
 
     // Weapon-specific idle ready stance
     let rx = 0.28 + bobX;
@@ -278,6 +278,22 @@ export function createFirstPersonViewmodel(camera) {
         rRotY = 0.45;
       } else {
         fpBowInstance?.userData?.setDraw?.(0, true);
+      }
+    } else if (guarding && swingTimer <= 0 && currentStyle !== 'bow') {
+      // Diagonal across-chest samurai parry / guard stance in 1st person
+      rx = parryActive ? 0.05 : 0.10;
+      ry = parryActive ? -0.04 : -0.08;
+      rz = -0.40;
+      rRotX = -0.32;
+      rRotY = 0.52;
+      rRotZ = 1.06;
+      if (dualWield) {
+        lx = -0.10;
+        ly = -0.09;
+        lz = -0.44;
+        lRotX = -0.28;
+        lRotY = -0.52;
+        lRotZ = -1.04;
       }
     } else if (stance === 'prone') {
       rx = 0.26;

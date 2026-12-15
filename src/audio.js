@@ -275,6 +275,26 @@ export class SoundEngine {
     osc.stop(now + 0.13);
   }
 
+  playParryClash(perfect = true) {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = perfect ? [1680, 2540, 840] : [920, 1380];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, now + (perfect ? 0.34 : 0.18));
+      gain.gain.setValueAtTime(perfect ? 0.13 / (idx + 1) : 0.09 / (idx + 1), now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (perfect ? 0.36 : 0.2));
+      osc.connect(gain);
+      gain.connect(this._out());
+      osc.start(now);
+      osc.stop(now + (perfect ? 0.38 : 0.22));
+    });
+  }
+
   playDash() {
     const ctx = this._ensureCtx();
     if (!ctx) return;

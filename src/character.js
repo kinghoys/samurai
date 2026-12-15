@@ -428,10 +428,12 @@ export function createCharacter() {
       yaw,
       maxRunSpeed,
       bowDraw,
+      guarding = false,
+      parryActive = false,
     } = state;
 
     // Subtle shadow-stealth dimming when hidden inside tall/low grass
-    const targetVisorGlow = hidden ? 0.12 : 0.65;
+    const targetVisorGlow = hidden ? 0.12 : parryActive ? 1.45 : guarding ? 0.95 : 0.65;
     visorMat.emissiveIntensity += (targetVisorGlow - visorMat.emissiveIntensity) * (1 - Math.exp(-10 * dt));
     bodyMat.color.setHex(hidden ? 0x1c2728 : 0x3b424c);
     trimMat.color.setHex(hidden ? 0x5c7678 : 0xc9d2dc);
@@ -929,6 +931,29 @@ export function createCharacter() {
         handRotX = 0.42;
         handRotY = 0.18;
         handRotZ = -0.18;
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // GUARD / PERFECT PARRY POSTURE (Overlays cleanly over move/crouch/stand)
+    // ------------------------------------------------------------------
+    if (guarding && !swing.active && !shouldHolster && currentStyle !== 'bow' && mode !== 'hang' && mode !== 'climb') {
+      torsoYaw = -0.34;
+      headYaw = 0.28;
+      headPitch = -0.08;
+      rShoX = parryActive ? -1.24 : -1.08;
+      rShoZ = 0.34;
+      rShoY = 0.44;
+      rElbX = -1.28;
+      handRotX = -0.42;
+      handRotY = 0.35;
+      handRotZ = 0.96;
+      lShoX = -0.94;
+      lShoZ = 0.16;
+      lElbX = -1.36;
+      if (currentStyle === 'dual') {
+        lShoZ = -0.18;
+        lHandRotZ = -0.88;
       }
     }
 

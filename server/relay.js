@@ -148,6 +148,29 @@ export function attachMultiplayerRelay(httpServer, { path = '/ws' } = {}) {
           });
           break;
 
+        case 'fire-arrow':
+          broadcast(room, id, {
+            ...msg,
+            type: 'fire-arrow',
+            shooterId: id,
+          });
+          break;
+
+        case 'parry-clash':
+          broadcast(room, null, {
+            ...msg,
+            type: 'parry-clash',
+          });
+          break;
+
+        case 'hit-confirmed': {
+          const shooter = msg.toId ? room.get(msg.toId) : null;
+          if (shooter && shooter.ws.readyState === WebSocket.OPEN) {
+            send(shooter.ws, msg);
+          }
+          break;
+        }
+
         case 'hit': {
           const target = room.get(msg.targetId);
           if (target && target.ws.readyState === WebSocket.OPEN) {
@@ -156,6 +179,7 @@ export function attachMultiplayerRelay(httpServer, { path = '/ws' } = {}) {
               fromId: id,
               fromName: self.meta.name,
               fromColor: self.meta.color,
+              fromPingMs: Number(msg.fromPingMs) || 0,
               damage: Number(msg.damage) || 25,
               knockbackX: Number(msg.knockbackX) || 0,
               knockbackY: Number(msg.knockbackY) || 0,

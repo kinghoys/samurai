@@ -118,11 +118,55 @@ function createNameplateSprite(name, colorHex) {
   return { sprite, redraw, dispose: () => { tex.dispose(); mat.dispose(); } };
 }
 
+const INTERP_DELAY_MS = 78;
+const MAX_EXTRAP_SEC = 0.12;
+const PARRY_WINDOW_MS = 260;
+
+function lerpAngle(a, b, t) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+
+function pushHistorySample(list, sample, maxAgeMs = 1100, maxCount = 64) {
+  list.push(sample);
+  const cutoff = sample.t - maxAgeMs;
+  while (list.length > maxCount || (list.length > 2 && list[0].t < cutoff)) {
+    list.shift();
+  }
+}
+
+function sampleHistory(list, targetTimeMs) {
+  if (!list || list.length === 0) return null;
+  if (targetTimeMs <= list[0].t) return list[0];
+  const last = list[list.length - 1];
+  if (targetTimeMs >= last.t) return last;
+  for (let i = list.length - 2; i >= 0; i--) {
+    const a = list[i];
+    const b = list[i + 1];
+    if (a.t <= targetTimeMs && targetTimeMs <= b.t) {
+      const span = b.t - a.t;
+      const alpha = span > 0.001 ? (targetTimeMs - a.t) / span : 0;
+      return {
+        t: targetTimeMs,
+        x: a.x + (b.x - a.x) * alpha,
+        y: a.y + (b.y - a.y) * alpha,
+        z: a.z + (b.z - a.z) * alpha,
+        guarding: alpha >= 0.5 ? b.guarding : a.guarding,
+        parryUntil: Math.max(a.parryUntil || 0, b.parryUntil || 0),
+      };
+    }
+  }
+  return last;
+}
+
 /**
  * Vercel-compatible Multiplayer System:
- * Uses WebRTC P2P DataChannels via PeerJS Cloud signaling + public STUN servers,
- * with a deterministic Room Host Relay (`gbp-v1-host-<ROOM>`) so 2+ friends across
- * different states can connect with a single Room Code or `?room=` link with zero backend server.
+ * Uses WebRTC P2P DataChannels (PeerJS Cloud signaling + public STUN) with:
+ * - Timestamped Snapshot Entity Interpolation (~78ms) + short Dead-Reckoning Extrapolation
+ * - Host-Rewind Lag Compensation (RTT / 2 hitbox history) for Mythical Bow arrows
+ * - Rollback-window Sword Parry/Block Clash detection
  */
 export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
   let active = false;
@@ -138,6 +182,8 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
   let localKills = 0;
   let localDeaths = 0;
   let localInvuln = 0;
+  let localGuarding = false;
+  let localParryStartMs = 0;
   let rttMs = 0;
 
   let peer = null;
@@ -145,6 +191,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
   const guestConns = new Map(); // host only: peerId -> DataConnection
   const peers = new Map(); // peerId -> remote avatar & synced state
   const hitCooldowns = new Map(); // peerId -> timestamp ms
+  const localHistory = [];
   let nextSlot = 1;
 
   // Fallback WS if WebRTC cloud signaling cannot be reached on localhost
@@ -224,6 +271,22 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
       hang: null,
       climb: null,
       wallrun: null,
+      guarding: false,
+      parryUntil: 0,
+      rttMs: 0,
+      snapshots: [
+        {
+          t: performance.now(),
+          x: initialState?.x ?? 0,
+          y: initialState?.y ?? 0,
+          z: initialState?.z ?? 12,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          yaw: initialState?.yaw ?? Math.PI,
+        },
+      ],
+      worldHistory: [],
       deadTimer: 0,
       hp: initialState?.hp ?? 100,
     };
@@ -308,6 +371,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     const p = peers.get(id) || createRemotePeer(id, { name: 'Ninja' }, st);
     if (!p) return;
 
+    const now = performance.now();
     p.targetX = st.x ?? p.targetX;
     p.targetY = st.y ?? p.targetY;
     p.targetZ = st.z ?? p.targetZ;
@@ -323,6 +387,48 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     p.hang = st.hang || null;
     p.climb = st.climb || null;
     p.wallrun = st.wallrun || null;
+    if (typeof st.rtt === 'number') p.rttMs = st.rtt;
+
+    const nextGuard = !!st.guarding;
+    if (nextGuard && !p.guarding) {
+      p.parryUntil = now + PARRY_WINDOW_MS;
+    } else if (!nextGuard) {
+      p.parryUntil = 0;
+    }
+    p.guarding = nextGuard;
+    if (st.parryActive) {
+      p.parryUntil = Math.max(p.parryUntil, now + 90);
+    }
+
+    pushHistorySample(
+      p.snapshots,
+      {
+        t: now,
+        x: p.targetX,
+        y: p.targetY,
+        z: p.targetZ,
+        vx: p.vx,
+        vy: p.vy,
+        vz: p.vz,
+        yaw: p.targetYaw,
+      },
+      900,
+      28
+    );
+    pushHistorySample(
+      p.worldHistory,
+      {
+        t: now,
+        x: p.targetX,
+        y: p.targetY,
+        z: p.targetZ,
+        guarding: p.guarding,
+        parryUntil: p.parryUntil,
+      },
+      1100,
+      36
+    );
+
     const prevHp = p.hp;
     const prevBeacons = p.meta.beacons;
     p.bowDraw = st.bowDraw || null;
@@ -437,6 +543,32 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         break;
       }
 
+      case 'fire-arrow': {
+        if (effectiveSender === localId) break;
+        const shooter = peers.get(effectiveSender);
+        if (role === 'host' && senderIdFromHost) {
+          relayFromHost(effectiveSender, { ...msg, shooterId: effectiveSender });
+        }
+        const shooterRtt = shooter?.rttMs || Number(msg.rtt) || 40;
+        callbacks.onRemoteArrow?.({
+          ...msg,
+          shooterId: effectiveSender,
+          isAuthoritative: role === 'host',
+          rewindMs: shooterRtt * 0.5,
+        });
+        break;
+      }
+
+      case 'parry-clash': {
+        callbacks.onParryClash?.(msg);
+        break;
+      }
+
+      case 'hit-confirmed': {
+        callbacks.onHitConfirmed?.(msg);
+        break;
+      }
+
       case 'hit': {
         if (role === 'host' && msg.targetId && msg.targetId !== localId) {
           const targetConn = guestConns.get(msg.targetId);
@@ -453,58 +585,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         }
         // Hit aimed at us
         if (msg.targetId && msg.targetId !== localId) break;
-        if (localInvuln > 0 || localHp <= 0) break;
-
-        const baseDmg = (Number(msg.damage) || 2) * 18;
-        const dmg = msg.stealthStrike ? 100 : Math.min(100, baseDmg);
-        localHp = Math.max(0, localHp - dmg);
-        callbacks.onLocalDamaged?.({
-          fromId: msg.fromId || effectiveSender,
-          fromName: msg.fromName || 'Enemy Ninja',
-          damage: dmg,
-          stealthStrike: !!msg.stealthStrike,
-          isHeavy: !!msg.isHeavy,
-          knockbackX: Number(msg.knockbackX) || 0,
-          knockbackY: Number(msg.knockbackY) || 0,
-          knockbackZ: Number(msg.knockbackZ) || 0,
-          ko: localHp <= 0,
-        });
-
-        if (localHp <= 0) {
-          const killerId = msg.fromId || effectiveSender;
-          localDeaths += 1;
-          localInvuln = 3.8; // 2.2s KO ragdoll + 1.6s spawn protection
-          const snap = callbacks.getLocalSnapshot?.() || {};
-          const koPayload = {
-            type: 'ko',
-            victimId: localId,
-            victimName: localName,
-            killerId,
-            stealthStrike: !!msg.stealthStrike,
-            x: snap.x ?? 0,
-            y: snap.y ?? 0,
-            z: snap.z ?? 0,
-            yaw: snap.yaw ?? 0,
-            kvx: (snap.vx ?? 0) + (Number(msg.knockbackX) || 0) * 0.9,
-            kvy: Math.max(4.5, (Number(msg.knockbackY) || 3) + 2.5),
-            kvz: (snap.vz ?? 0) + (Number(msg.knockbackZ) || 0) * 0.9,
-          };
-          if (role === 'host') {
-            const killer = peers.get(killerId);
-            if (killer) killer.meta.kills += 1;
-            const koMsg = {
-              ...koPayload,
-              killerName: killer?.meta.name || msg.fromName || 'Ninja',
-            };
-            sendPacket(koMsg);
-            callbacks.onStatus?.(
-              `${koMsg.killerName} KO'd ${localName}${msg.stealthStrike ? ' [STEALTH AMBUSH]' : ''}!`
-            );
-          } else {
-            sendPacket(koPayload);
-          }
-        }
-        notifyChange();
+        applyLocalHit({ ...msg, fromId: msg.fromId || effectiveSender });
         break;
       }
 
@@ -904,6 +985,103 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     sendPacket({ type: 'event', event: { kind, ...extra } });
   }
 
+  function applyLocalHit(msg) {
+    if (localInvuln > 0 || localHp <= 0) return false;
+    const now = performance.now();
+    const snap = callbacks.getLocalSnapshot?.() || {};
+    const oneWayBias = Math.min(180, (Number(msg.fromPingMs) || rttMs) * 0.5 + 75);
+    const inParryRollback =
+      localParryStartMs > 0 && now - localParryStartMs <= PARRY_WINDOW_MS + oneWayBias;
+
+    if (inParryRollback) {
+      // Rollback-window Perfect Parry: negate all damage and trigger synchronized Clash sparks + hit-stop!
+      const clash = {
+        type: 'parry-clash',
+        x: snap.x ?? 0,
+        y: (snap.y ?? 0) + 1.05,
+        z: snap.z ?? 0,
+        attackerId: msg.fromId,
+        defenderId: localId,
+        defenderName: localName,
+        perfect: true,
+      };
+      sendPacket(clash);
+      callbacks.onParryClash?.(clash);
+      return true;
+    }
+
+    const rawDmg = (Number(msg.damage) || 2) * 18;
+    let dmg = msg.stealthStrike ? 100 : Math.min(100, rawDmg);
+    let kbScale = 1.0;
+
+    if (localGuarding && !msg.stealthStrike) {
+      dmg = Math.max(4, Math.round(dmg * 0.3));
+      kbScale = 0.45;
+      const clash = {
+        type: 'parry-clash',
+        x: snap.x ?? 0,
+        y: (snap.y ?? 0) + 1.05,
+        z: snap.z ?? 0,
+        attackerId: msg.fromId,
+        defenderId: localId,
+        defenderName: localName,
+        perfect: false,
+      };
+      sendPacket(clash);
+      callbacks.onParryClash?.(clash);
+    }
+
+    localHp = Math.max(0, localHp - dmg);
+    callbacks.onLocalDamaged?.({
+      fromId: msg.fromId,
+      fromName: msg.fromName || 'Enemy Ninja',
+      damage: dmg,
+      stealthStrike: !!msg.stealthStrike,
+      isHeavy: !!msg.isHeavy,
+      blocked: localGuarding && !msg.stealthStrike,
+      knockbackX: (Number(msg.knockbackX) || 0) * kbScale,
+      knockbackY: (Number(msg.knockbackY) || 0) * kbScale,
+      knockbackZ: (Number(msg.knockbackZ) || 0) * kbScale,
+      ko: localHp <= 0,
+    });
+
+    if (localHp <= 0) {
+      const killerId = msg.fromId;
+      localDeaths += 1;
+      localInvuln = 3.8; // 2.2s KO ragdoll + 1.6s spawn protection
+      const koPayload = {
+        type: 'ko',
+        victimId: localId,
+        victimName: localName,
+        killerId,
+        stealthStrike: !!msg.stealthStrike,
+        x: snap.x ?? 0,
+        y: snap.y ?? 0,
+        z: snap.z ?? 0,
+        yaw: snap.yaw ?? 0,
+        kvx: (snap.vx ?? 0) + (Number(msg.knockbackX) || 0) * 0.9,
+        kvy: Math.max(4.5, (Number(msg.knockbackY) || 3) + 2.5),
+        kvz: (snap.vz ?? 0) + (Number(msg.knockbackZ) || 0) * 0.9,
+      };
+      if (role === 'host') {
+        const killer = peers.get(killerId);
+        if (killer) killer.meta.kills += 1;
+        const koMsg = {
+          ...koPayload,
+          killerName: killer?.meta.name || msg.fromName || 'Ninja',
+        };
+        sendPacket(koMsg);
+        callbacks.onStatus?.(
+          `${koMsg.killerName} KO'd ${localName}${msg.stealthStrike ? ' [STEALTH AMBUSH]' : ''}!`
+        );
+      } else {
+        sendPacket(koPayload);
+      }
+    }
+    notifyChange();
+    return false;
+  }
+
   function resolvePlayerSlash(px, py, pz, aimX, aimZ, hitRadius, knockback, damage, isHeavy, wasStealth) {
     if (!active || !connected || peers.size === 0) return [];
     const now = performance.now();
@@ -935,6 +1113,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         fromId: localId,
         fromName: localName,
         fromColor: localColor,
+        fromPingMs: rttMs,
         damage,
         knockbackX: kbX,
         knockbackY: kbY,
@@ -956,23 +1135,204 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     return hits;
   }
 
+  function fireArrow(arrowData) {
+    if (!active || !connected) return;
+    sendPacket({
+      type: 'fire-arrow',
+      ...arrowData,
+      shooterId: localId,
+      rtt: rttMs,
+    });
+  }
+
+  function setGuardState(guarding, parryStartMs = 0) {
+    localGuarding = !!guarding;
+    if (parryStartMs > 0) {
+      localParryStartMs = parryStartMs;
+    } else if (!localGuarding) {
+      localParryStartMs = 0;
+    }
+  }
+
+  function resolveLagCompensatedArrow({
+    x,
+    y,
+    z,
+    aimX,
+    aimZ,
+    hitRadius = 1.15,
+    knockback = 11,
+    damage = 2,
+    isHeavy = false,
+    shooterId = localId,
+    rewindMs = 0,
+  }) {
+    if (!active || !connected || role !== 'host') return { hits: [], parried: false };
+    const now = performance.now();
+    const targetTime = now - Math.min(250, Math.max(0, rewindMs));
+    const shooter = shooterId === localId ? { meta: { name: localName, color: localColor } } : peers.get(shooterId);
+    const shooterName = shooter?.meta?.name || 'Archer';
+    const shooterColor = shooter?.meta?.color || '#38e8ff';
+
+    const sendHitConfirmation = (hx, hy, hz) => {
+      const conf = {
+        type: 'hit-confirmed',
+        toId: shooterId,
+        x: hx,
+        y: hy,
+        z: hz,
+        isHeavy,
+      };
+      if (shooterId === localId) {
+        callbacks.onHitConfirmed?.(conf);
+      } else {
+        const sc = guestConns.get(shooterId);
+        if (sc?.open) sc.send(conf);
+        else if (wsFallback?.readyState === WebSocket.OPEN) wsFallback.send(JSON.stringify(conf));
+      }
+    };
+
+    // 1. Check Host self (when a Guest shot the arrow -> rewind localHistory!)
+    if (shooterId !== localId && localHp > 0 && localInvuln <= 0) {
+      const rewoundSelf = sampleHistory(localHistory, targetTime) || callbacks.getLocalSnapshot?.();
+      if (rewoundSelf) {
+        const dx = rewoundSelf.x - x;
+        const dz = rewoundSelf.z - z;
+        const dy = rewoundSelf.y + 0.9 - y;
+        if (dx * dx + dz * dz < hitRadius * hitRadius && Math.abs(dy) < 1.25) {
+          const dist = Math.hypot(dx, dz) || 1;
+          const parried = applyLocalHit({
+            fromId: shooterId,
+            fromName: shooterName,
+            fromColor: shooterColor,
+            fromPingMs: rewindMs * 2,
+            damage,
+            knockbackX: (dx / dist) * knockback,
+            knockbackY: isHeavy ? 5.2 : 3.2,
+            knockbackZ: (dz / dist) * knockback,
+            stealthStrike: false,
+            isHeavy,
+          });
+          if (!parried) sendHitConfirmation(rewoundSelf.x, rewoundSelf.y + 1.0, rewoundSelf.z);
+          return {
+            hits: parried ? [] : [{ x: rewoundSelf.x, y: rewoundSelf.y + 1.0, z: rewoundSelf.z, finisher: isHeavy }],
+            parried,
+          };
+        }
+      }
+    }
+
+    // 2. Check remote peers rewound to shooter's view time (now - RTT/2)
+    const hits = [];
+    for (const p of peers.values()) {
+      if (p.id === shooterId || p.deadTimer > 0 || p.hp <= 0) continue;
+      const rewound = sampleHistory(p.worldHistory, targetTime) || { x: p.x, y: p.y, z: p.z, guarding: p.guarding, parryUntil: p.parryUntil };
+      const dx = rewound.x - x;
+      const dz = rewound.z - z;
+      const dy = rewound.y + 0.9 - y;
+      if (dx * dx + dz * dz >= hitRadius * hitRadius || Math.abs(dy) >= 1.25) continue;
+
+      if (rewound.guarding && Math.max(p.parryUntil || 0, rewound.parryUntil || 0) >= targetTime) {
+        const clash = {
+          type: 'parry-clash',
+          x: rewound.x,
+          y: rewound.y + 1.05,
+          z: rewound.z,
+          attackerId: shooterId,
+          defenderId: p.id,
+          defenderName: p.meta.name,
+          perfect: true,
+        };
+        sendPacket(clash);
+        callbacks.onParryClash?.(clash);
+        return { hits: [], parried: true };
+      }
+
+      const dist = Math.hypot(dx, dz) || 1;
+      const hitMsg = {
+        type: 'hit',
+        targetId: p.id,
+        fromId: shooterId,
+        fromName: shooterName,
+        fromColor: shooterColor,
+        fromPingMs: rewindMs * 2,
+        damage,
+        knockbackX: (dx / dist) * knockback,
+        knockbackY: isHeavy ? 5.2 : 3.2,
+        knockbackZ: (dz / dist) * knockback,
+        stealthStrike: false,
+        isHeavy,
+      };
+      const conn = guestConns.get(p.id);
+      if (conn?.open) conn.send(hitMsg);
+      else if (wsFallback?.readyState === WebSocket.OPEN) wsFallback.send(JSON.stringify(hitMsg));
+
+      sendHitConfirmation(rewound.x, rewound.y + 1.0, rewound.z);
+      hits.push({ peer: p, x: rewound.x, y: rewound.y + 1.0, z: rewound.z, finisher: isHeavy });
+      break;
+    }
+
+    return { hits, parried: false };
+  }
+
   function step(realDt, localSnapshot) {
     if (localInvuln > 0) {
       localInvuln = Math.max(0, localInvuln - realDt);
     }
 
-    // Update & interpolate remote avatars
-    const posBlend = 1 - Math.exp(-16 * realDt);
-    for (const p of peers.values()) {
-      p.x += (p.targetX - p.x) * posBlend;
-      p.y += (p.targetY - p.y) * posBlend;
-      p.z += (p.targetZ - p.z) * posBlend;
+    const now = performance.now();
+    if (localSnapshot) {
+      pushHistorySample(
+        localHistory,
+        {
+          t: now,
+          x: localSnapshot.x ?? 0,
+          y: localSnapshot.y ?? 0,
+          z: localSnapshot.z ?? 0,
+          guarding: !!localSnapshot.guarding,
+          parryUntil: localParryStartMs > 0 ? localParryStartMs + PARRY_WINDOW_MS : 0,
+        },
+        1100,
+        64
+      );
+    }
 
-      // Shortest angular interpolation for yaw
-      let dyaw = p.targetYaw - p.yaw;
-      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-      p.yaw += dyaw * posBlend;
+    // Entity Interpolation (~78ms past snapshot buffer) + short Dead-Reckoning Extrapolation
+    const renderTime = now - INTERP_DELAY_MS;
+    for (const p of peers.values()) {
+      const snaps = p.snapshots;
+      if (snaps && snaps.length >= 2) {
+        while (snaps.length > 2 && snaps[1].t < renderTime) {
+          snaps.shift();
+        }
+        const s0 = snaps[0];
+        const s1 = snaps[1];
+        if (s0 && s1 && renderTime <= s1.t) {
+          const span = s1.t - s0.t;
+          const alpha = span > 0.001 ? Math.max(0, Math.min(1, (renderTime - s0.t) / span)) : 1;
+          p.x = s0.x + (s1.x - s0.x) * alpha;
+          p.y = s0.y + (s1.y - s0.y) * alpha;
+          p.z = s0.z + (s1.z - s0.z) * alpha;
+          p.yaw = lerpAngle(s0.yaw, s1.yaw, alpha);
+        } else {
+          const latest = snaps[snaps.length - 1];
+          const extrapSec = Math.min(MAX_EXTRAP_SEC, Math.max(0, (renderTime - latest.t) * 0.001));
+          const targetExX = latest.x + latest.vx * extrapSec;
+          const targetExY = latest.y + latest.vy * extrapSec * 0.5;
+          const targetExZ = latest.z + latest.vz * extrapSec;
+          const blend = 1 - Math.exp(-20 * realDt);
+          p.x += (targetExX - p.x) * blend;
+          p.y += (targetExY - p.y) * blend;
+          p.z += (targetExZ - p.z) * blend;
+          p.yaw = lerpAngle(p.yaw, latest.yaw, blend);
+        }
+      } else {
+        const posBlend = 1 - Math.exp(-16 * realDt);
+        p.x += (p.targetX - p.x) * posBlend;
+        p.y += (p.targetY - p.y) * posBlend;
+        p.z += (p.targetZ - p.z) * posBlend;
+        p.yaw = lerpAngle(p.yaw, p.targetYaw, posBlend);
+      }
 
       p.char.root.position.set(p.x, p.y, p.z);
 
@@ -1003,6 +1363,8 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         yaw: p.yaw,
         maxRunSpeed: 9.2,
         bowDraw: p.bowDraw,
+        guarding: p.guarding,
+        parryActive: p.guarding && now <= p.parryUntil,
       });
 
       if (p.char.isSwinging) {
@@ -1030,6 +1392,9 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         state: {
           ...localSnapshot,
           hp: localHp,
+          rtt: rttMs,
+          guarding: localGuarding,
+          parryActive: localGuarding && now - localParryStartMs <= PARRY_WINDOW_MS,
         },
       });
     }
@@ -1098,7 +1463,10 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     setLocalName,
     sendSwing,
     sendEvent,
+    fireArrow,
+    setGuardState,
     resolvePlayerSlash,
+    resolveLagCompensatedArrow,
     step,
     getPublicState,
     get isActive() {
@@ -1106,6 +1474,12 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     },
     get isConnected() {
       return connected;
+    },
+    get isHost() {
+      return role === 'host';
+    },
+    get localId() {
+      return localId;
     },
     get hp() {
       return localHp;
