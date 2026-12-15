@@ -348,10 +348,11 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     }
 
     if (role === 'host') {
-      // Host broadcasts directly to all connected guests
+      // Tag Host packets with localId so Guests identify the Host cleanly
+      const outgoing = packet.id ? packet : { ...packet, id: localId };
       for (const conn of guestConns.values()) {
         if (conn.open) {
-          conn.send(packet);
+          conn.send(outgoing);
         }
       }
     } else if (role === 'guest' && hostConn?.open) {
@@ -1383,9 +1384,9 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
 
     if (!active || !connected) return;
 
-    // 24 Hz local state broadcast
+    // 30 Hz local state broadcast (~33ms intervals inside 78ms interp buffer)
     sendAccum += realDt;
-    if (sendAccum >= 1 / 24) {
+    if (sendAccum >= 1 / 30) {
       sendAccum = 0;
       sendPacket({
         type: 'state',
