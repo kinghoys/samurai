@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 
 /**
- * Articulated cannon-es physics ragdoll with 11 sculpted humanoid segments
- * (pelvis, chest, head, upper/lower arms, thighs/shins) + katana prop,
- * colliding accurately against all world boxes and stair ramps.
+ * Articulated cannon-es physics ragdoll pool with 11 sculpted humanoid segments
+ * (pelvis, chest, head, upper/lower arms, thighs/shins) + dropped sword prop,
+ * supporting concurrent multiplayer KOs colliding accurately against boxes & stairs.
  */
 export function createRagdollSystem(scene, colliders) {
   const world = new CANNON.World({
@@ -23,7 +23,6 @@ export function createRagdollSystem(scene, colliders) {
     })
   );
 
-  // Register static world boxes & stair ramps on collision group 1
   const WORLD_GROUP = 1;
   const RAGDOLL_GROUP = 2;
 
@@ -77,24 +76,11 @@ export function createRagdollSystem(scene, colliders) {
     }
   }
 
-  // Visual group for active ragdoll limbs (matches sculpted mannequin style)
-  const ragdollGroup = new THREE.Group();
-  ragdollGroup.visible = false;
-  scene.add(ragdollGroup);
-
   const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.38, metalness: 0.55 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xc9d2dc, roughness: 0.28, metalness: 0.65 });
   const jointMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.52, metalness: 0.4 });
-  const visorMat = new THREE.MeshStandardMaterial({
-    color: 0xff8c2b,
-    emissive: 0xff6d00,
-    emissiveIntensity: 0.7,
-    roughness: 0.2,
-  });
 
-  const parts = [];
-  const constraints = [];
-  let active = false;
+  const instances = [];
 
   function makeMesh(geom, mat) {
     const m = new THREE.Mesh(geom, mat);
@@ -103,57 +89,70 @@ export function createRagdollSystem(scene, colliders) {
     return m;
   }
 
-  function addSegment(name, mass, shape, mesh) {
-    const body = new CANNON.Body({
-      mass,
-      material: limbMat,
-      linearDamping: 0.14,
-      angularDamping: 0.42,
-      collisionFilterGroup: RAGDOLL_GROUP,
-      collisionFilterMask: WORLD_GROUP,
-    });
-    body.addShape(shape);
-    ragdollGroup.add(mesh);
-    parts.push({ name, body, mesh });
-    return body;
-  }
-
-  function clearBodies() {
-    for (const c of constraints) world.removeConstraint(c);
-    constraints.length = 0;
-    for (const p of parts) {
+  function destroyInstance(inst) {
+    for (const c of inst.constraints) world.removeConstraint(c);
+    for (const p of inst.parts) {
       world.removeBody(p.body);
-      ragdollGroup.remove(p.mesh);
     }
-    parts.length = 0;
+    scene.remove(inst.group);
+    inst.visorMat.dispose();
   }
 
-  function linkCone(bodyA, pivotA, axisA, bodyB, pivotB, axisB, angle = 0.9, twist = 0.45) {
-    const c = new CANNON.ConeTwistConstraint(bodyA, bodyB, {
-      pivotA: new CANNON.Vec3(...pivotA),
-      axisA: new CANNON.Vec3(...axisA),
-      pivotB: new CANNON.Vec3(...pivotB),
-      axisB: new CANNON.Vec3(...axisB),
-      angle,
-      twistAngle: twist,
+  function spawn(playerState, { showSword = true, visorColor = 0xff8c2b, duration = 2.4 } = {}) {
+    if (instances.length >= 4) {
+      const oldest = instances.shift();
+      destroyInstance(oldest);
+    }
+
+    const group = new THREE.Group();
+    scene.add(group);
+    const visorMat = new THREE.MeshStandardMaterial({
+      color: visorColor,
+      emissive: visorColor,
+      emissiveIntensity: 0.75,
+      roughness: 0.2,
     });
-    world.addConstraint(c);
-    constraints.push(c);
-  }
 
-  function spawn(playerState, showSword = true) {
-    clearBodies();
+    const parts = [];
+    const constraints = [];
+
+    function addSegment(name, mass, shape, mesh) {
+      const body = new CANNON.Body({
+        mass,
+        material: limbMat,
+        linearDamping: 0.14,
+        angularDamping: 0.42,
+        collisionFilterGroup: RAGDOLL_GROUP,
+        collisionFilterMask: WORLD_GROUP,
+      });
+      body.addShape(shape);
+      group.add(mesh);
+      parts.push({ name, body, mesh });
+      return body;
+    }
+
+    function linkCone(bodyA, pivotA, axisA, bodyB, pivotB, axisB, angle = 0.9, twist = 0.45) {
+      const c = new CANNON.ConeTwistConstraint(bodyA, bodyB, {
+        pivotA: new CANNON.Vec3(...pivotA),
+        axisA: new CANNON.Vec3(...axisA),
+        pivotB: new CANNON.Vec3(...pivotB),
+        axisB: new CANNON.Vec3(...axisB),
+        angle,
+        twistAngle: twist,
+      });
+      world.addConstraint(c);
+      constraints.push(c);
+    }
 
     const pos = new THREE.Vector3(playerState.x, playerState.y, playerState.z);
-    const yawQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), playerState.yaw);
-    const vel = new CANNON.Vec3(playerState.vx, playerState.vy, playerState.vz);
+    const yawQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), playerState.yaw || 0);
+    const vel = new CANNON.Vec3(playerState.vx || 0, playerState.vy || 0, playerState.vz || 0);
 
     const toWorld = (lx, ly, lz) => {
       const v = new THREE.Vector3(lx, ly, lz).applyQuaternion(yawQuat).add(pos);
       return new CANNON.Vec3(v.x, v.y, v.z);
     };
 
-    // Sculpted meshes matching the upgraded mannequin
     const pelvisMesh = new THREE.Group();
     const pelCap = makeMesh(new THREE.CapsuleGeometry(0.11, 0.14, 6, 10), jointMat);
     pelCap.rotation.z = Math.PI * 0.5;
@@ -206,22 +205,21 @@ export function createRagdollSystem(scene, colliders) {
     const rThigh = addSegment('rThigh', 5, new CANNON.Sphere(0.08), makeLimbMesh(0.068, 0.26, bodyMat));
     const rShin = addSegment('rShin', 4, new CANNON.Sphere(0.07), makeLimbMesh(0.052, 0.26, trimMat, true));
 
-    // Position all bodies cleanly in anatomical standing pose
     pelvis.position.copy(toWorld(0, 0.88, 0));
     chest.position.copy(toWorld(0, 1.20, 0));
     head.position.copy(toWorld(0, 1.56, 0));
 
-    lUpperArm.position.copy(toWorld(-0.26, 1.24, 0));
-    lForearm.position.copy(toWorld(-0.28, 0.96, 0));
-    rUpperArm.position.copy(toWorld(0.26, 1.24, 0));
-    rForearm.position.copy(toWorld(0.28, 0.96, 0));
+    // Character faces +Z: +X is left, -X is right
+    lUpperArm.position.copy(toWorld(0.26, 1.24, 0));
+    lForearm.position.copy(toWorld(0.28, 0.96, 0));
+    rUpperArm.position.copy(toWorld(-0.26, 1.24, 0));
+    rForearm.position.copy(toWorld(-0.28, 0.96, 0));
 
-    lThigh.position.copy(toWorld(-0.11, 0.64, 0));
-    lShin.position.copy(toWorld(-0.11, 0.24, 0));
-    rThigh.position.copy(toWorld(0.11, 0.64, 0));
-    rShin.position.copy(toWorld(0.11, 0.24, 0));
+    lThigh.position.copy(toWorld(0.11, 0.64, 0));
+    lShin.position.copy(toWorld(0.11, 0.24, 0));
+    rThigh.position.copy(toWorld(-0.11, 0.64, 0));
+    rShin.position.copy(toWorld(-0.11, 0.24, 0));
 
-    // Attach optional katana prop to right forearm mesh or as loose rigid sword
     if (showSword) {
       const sword = new THREE.Group();
       const hilt = makeMesh(new THREE.CylinderGeometry(0.02, 0.022, 0.24, 8), jointMat);
@@ -234,15 +232,10 @@ export function createRagdollSystem(scene, colliders) {
       edge.position.set(0, -0.024, 0.52);
       sword.add(edge);
 
-      const swordBody = addSegment(
-        'sword',
-        1.5,
-        new CANNON.Box(new CANNON.Vec3(0.04, 0.04, 0.45)),
-        sword
-      );
-      swordBody.position.copy(toWorld(0.32, 0.88, 0.35));
+      const swordBody = addSegment('sword', 1.5, new CANNON.Box(new CANNON.Vec3(0.04, 0.04, 0.45)), sword);
+      swordBody.position.copy(toWorld(-0.32, 0.88, 0.35));
       swordBody.quaternion.set(yawQuat.x, yawQuat.y, yawQuat.z, yawQuat.w);
-      swordBody.velocity.set(vel.x * 1.1 + 1.5, vel.y + 3.2, vel.z * 1.1);
+      swordBody.velocity.set(vel.x * 1.1 - 1.4, vel.y + 3.4, vel.z * 1.1);
       swordBody.angularVelocity.set(6, 4, -5);
     }
 
@@ -251,80 +244,82 @@ export function createRagdollSystem(scene, colliders) {
       if (p.name === 'sword') continue;
       p.body.quaternion.copy(q);
       p.body.velocity.copy(vel);
-      // Slight tumble spin so ragdolling feels dynamic
       p.body.angularVelocity.set(
-        (Math.random() - 0.5) * 3.5,
-        (Math.random() - 0.5) * 2.5,
-        (Math.random() - 0.5) * 3.5
+        (Math.random() - 0.5) * 4.5,
+        (Math.random() - 0.5) * 3.0,
+        (Math.random() - 0.5) * 4.5
       );
       world.addBody(p.body);
     }
     const swordPart = parts.find((p) => p.name === 'sword');
     if (swordPart) world.addBody(swordPart.body);
 
-    // Joint constraints
     linkCone(pelvis, [0, 0.16, 0], [0, 1, 0], chest, [0, -0.17, 0], [0, 1, 0], 0.55, 0.35);
     linkCone(chest, [0, 0.21, 0], [0, 1, 0], head, [0, -0.14, 0], [0, 1, 0], 0.65, 0.45);
 
-    linkCone(chest, [-0.21, 0.14, 0], [-1, 0, 0], lUpperArm, [0, 0.13, 0], [0, 1, 0], 1.4, 0.6);
+    linkCone(chest, [0.21, 0.14, 0], [1, 0, 0], lUpperArm, [0, 0.13, 0], [0, 1, 0], 1.4, 0.6);
     linkCone(lUpperArm, [0, -0.14, 0], [0, -1, 0], lForearm, [0, 0.13, 0], [0, -1, 0], 1.15, 0.25);
 
-    linkCone(chest, [0.21, 0.14, 0], [1, 0, 0], rUpperArm, [0, 0.13, 0], [0, 1, 0], 1.4, 0.6);
+    linkCone(chest, [-0.21, 0.14, 0], [-1, 0, 0], rUpperArm, [0, 0.13, 0], [0, 1, 0], 1.4, 0.6);
     linkCone(rUpperArm, [0, -0.14, 0], [0, -1, 0], rForearm, [0, 0.13, 0], [0, -1, 0], 1.15, 0.25);
 
-    linkCone(pelvis, [-0.11, -0.08, 0], [0, -1, 0], lThigh, [0, 0.16, 0], [0, -1, 0], 1.1, 0.35);
+    linkCone(pelvis, [0.11, -0.08, 0], [0, -1, 0], lThigh, [0, 0.16, 0], [0, -1, 0], 1.1, 0.35);
     linkCone(lThigh, [0, -0.18, 0], [0, -1, 0], lShin, [0, 0.16, 0], [0, -1, 0], 1.25, 0.15);
 
-    linkCone(pelvis, [0.11, -0.08, 0], [0, -1, 0], rThigh, [0, 0.16, 0], [0, -1, 0], 1.1, 0.35);
+    linkCone(pelvis, [-0.11, -0.08, 0], [0, -1, 0], rThigh, [0, 0.16, 0], [0, -1, 0], 1.1, 0.35);
     linkCone(rThigh, [0, -0.18, 0], [0, -1, 0], rShin, [0, 0.16, 0], [0, -1, 0], 1.25, 0.15);
 
-    ragdollGroup.visible = true;
-    active = true;
-    syncMeshes();
-  }
-
-  function syncMeshes() {
+    const inst = { group, parts, constraints, visorMat, life: duration, maxLife: duration };
     for (const p of parts) {
       p.mesh.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
-      p.mesh.quaternion.set(
-        p.body.quaternion.x,
-        p.body.quaternion.y,
-        p.body.quaternion.z,
-        p.body.quaternion.w
-      );
+      p.mesh.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
     }
-  }
+    instances.push(inst);
 
-  function step(dt) {
-    if (!active) return;
-    world.step(1 / 60, dt, 4);
-    syncMeshes();
-  }
-
-  function getPelvisPos() {
-    const pel = parts.find((p) => p.name === 'pelvis');
-    if (!pel) return null;
     return {
-      x: pel.body.position.x,
-      y: pel.body.position.y,
-      z: pel.body.position.z,
-      speed: pel.body.velocity.length(),
+      getPelvisPos() {
+        return {
+          x: pelvis.position.x,
+          y: pelvis.position.y,
+          z: pelvis.position.z,
+        };
+      },
     };
   }
 
-  function stop() {
-    active = false;
-    ragdollGroup.visible = false;
-    clearBodies();
+  function step(dt) {
+    if (instances.length === 0) return;
+    world.step(1 / 60, dt, 4);
+
+    for (let i = instances.length - 1; i >= 0; i--) {
+      const inst = instances[i];
+      inst.life -= dt;
+      if (inst.life <= 0) {
+        instances.splice(i, 1);
+        destroyInstance(inst);
+        continue;
+      }
+      if (inst.life < 0.45) {
+        const s = Math.max(0.01, inst.life / 0.45);
+        inst.group.scale.setScalar(s);
+      }
+      for (const p of inst.parts) {
+        p.mesh.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
+        p.mesh.quaternion.set(
+          p.body.quaternion.x,
+          p.body.quaternion.y,
+          p.body.quaternion.z,
+          p.body.quaternion.w
+        );
+      }
+    }
   }
 
   return {
     spawn,
     step,
-    stop,
-    getPelvisPos,
-    get isActive() {
-      return active;
+    get hasActive() {
+      return instances.length > 0;
     },
   };
 }

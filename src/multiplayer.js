@@ -224,6 +224,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
       hang: null,
       climb: null,
       wallrun: null,
+      deadTimer: 0,
       hp: initialState?.hp ?? 100,
     };
 
@@ -322,8 +323,13 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     p.hang = st.hang || null;
     p.climb = st.climb || null;
     p.wallrun = st.wallrun || null;
+    const prevHp = p.hp;
+    const prevBeacons = p.meta.beacons;
     p.bowDraw = st.bowDraw || null;
     p.hp = typeof st.hp === 'number' ? st.hp : p.hp;
+    if (typeof st.hp === 'number' && st.hp > 0 && p.deadTimer > 0 && p.deadTimer < 2.0) {
+      p.deadTimer = 0;
+    }
     if (typeof st.beacons === 'number') p.meta.beacons = st.beacons;
 
     if (st.weaponId && st.weaponId !== p.meta.weaponId) {
@@ -334,6 +340,9 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     }
 
     p.plate.redraw(p.meta.name, p.hp, p.meta.color);
+    if (p.hp !== prevHp || p.meta.beacons !== prevBeacons) {
+      notifyChange();
+    }
   }
 
   function handleIncomingPacket(msg, senderIdFromHost = null) {
@@ -444,10 +453,10 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         }
         // Hit aimed at us
         if (msg.targetId && msg.targetId !== localId) break;
-        if (localInvuln > 0) break;
+        if (localInvuln > 0 || localHp <= 0) break;
 
-        const rawDmg = Number(msg.damage) || 25;
-        const dmg = msg.stealthStrike ? Math.max(rawDmg * 2, 100) : rawDmg;
+        const baseDmg = (Number(msg.damage) || 2) * 18;
+        const dmg = msg.stealthStrike ? 100 : Math.min(100, baseDmg);
         localHp = Math.max(0, localHp - dmg);
         callbacks.onLocalDamaged?.({
           fromId: msg.fromId || effectiveSender,
@@ -464,31 +473,35 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         if (localHp <= 0) {
           const killerId = msg.fromId || effectiveSender;
           localDeaths += 1;
-          localHp = 100;
-          localInvuln = 1.6;
+          localInvuln = 3.8; // 2.2s KO ragdoll + 1.6s spawn protection
+          const snap = callbacks.getLocalSnapshot?.() || {};
+          const koPayload = {
+            type: 'ko',
+            victimId: localId,
+            victimName: localName,
+            killerId,
+            stealthStrike: !!msg.stealthStrike,
+            x: snap.x ?? 0,
+            y: snap.y ?? 0,
+            z: snap.z ?? 0,
+            yaw: snap.yaw ?? 0,
+            kvx: (snap.vx ?? 0) + (Number(msg.knockbackX) || 0) * 0.9,
+            kvy: Math.max(4.5, (Number(msg.knockbackY) || 3) + 2.5),
+            kvz: (snap.vz ?? 0) + (Number(msg.knockbackZ) || 0) * 0.9,
+          };
           if (role === 'host') {
             const killer = peers.get(killerId);
             if (killer) killer.meta.kills += 1;
             const koMsg = {
-              type: 'ko',
-              victimId: localId,
-              victimName: localName,
-              killerId,
+              ...koPayload,
               killerName: killer?.meta.name || msg.fromName || 'Ninja',
-              stealthStrike: !!msg.stealthStrike,
             };
             sendPacket(koMsg);
             callbacks.onStatus?.(
               `${koMsg.killerName} KO'd ${localName}${msg.stealthStrike ? ' [STEALTH AMBUSH]' : ''}!`
             );
           } else {
-            sendPacket({
-              type: 'ko',
-              victimId: localId,
-              victimName: localName,
-              killerId,
-              stealthStrike: !!msg.stealthStrike,
-            });
+            sendPacket(koPayload);
           }
         }
         notifyChange();
@@ -498,7 +511,12 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
       case 'ko': {
         if (role === 'host') {
           const victim = peers.get(effectiveSender);
-          if (victim) victim.meta.deaths += 1;
+          if (victim) {
+            victim.meta.deaths += 1;
+            victim.deadTimer = 2.2;
+            victim.hp = 0;
+            victim.plate.redraw(victim.meta.name, 0, victim.meta.color);
+          }
           if (msg.killerId === localId) {
             localKills += 1;
           } else {
@@ -515,8 +533,28 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
                 ? localName
                 : peers.get(msg.killerId)?.meta.name || 'Ninja',
             stealthStrike: !!msg.stealthStrike,
+            x: msg.x ?? victim?.x ?? 0,
+            y: msg.y ?? victim?.y ?? 0,
+            z: msg.z ?? victim?.z ?? 0,
+            yaw: msg.yaw ?? victim?.yaw ?? 0,
+            kvx: msg.kvx ?? 0,
+            kvy: msg.kvy ?? 4.5,
+            kvz: msg.kvz ?? 0,
           };
           relayFromHost(effectiveSender, relayKo);
+          if (victim) {
+            callbacks.onRemoteKO?.({
+              x: relayKo.x,
+              y: relayKo.y,
+              z: relayKo.z,
+              yaw: relayKo.yaw,
+              vx: relayKo.kvx,
+              vy: relayKo.kvy,
+              vz: relayKo.kvz,
+              color: victim.meta.color,
+              showSword: victim.meta.weaponId !== 'bow',
+            });
+          }
           callbacks.onStatus?.(
             `${relayKo.killerName} KO'd ${relayKo.victimName}${relayKo.stealthStrike ? ' [STEALTH AMBUSH]' : ''}!`
           );
@@ -526,7 +564,23 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
           const killer = peers.get(msg.killerId);
           if (killer) killer.meta.kills += 1;
           const victim = peers.get(msg.victimId);
-          if (victim) victim.meta.deaths += 1;
+          if (victim) {
+            victim.meta.deaths += 1;
+            victim.deadTimer = 2.2;
+            victim.hp = 0;
+            victim.plate.redraw(victim.meta.name, 0, victim.meta.color);
+            callbacks.onRemoteKO?.({
+              x: msg.x ?? victim.x,
+              y: msg.y ?? victim.y,
+              z: msg.z ?? victim.z,
+              yaw: msg.yaw ?? victim.yaw,
+              vx: msg.kvx ?? 0,
+              vy: msg.kvy ?? 4.5,
+              vz: msg.kvz ?? 0,
+              color: victim.meta.color,
+              showSword: victim.meta.weaponId !== 'bow',
+            });
+          }
           callbacks.onStatus?.(
             `${msg.killerName || 'Ninja'} KO'd ${msg.victimName || 'Ninja'}${msg.stealthStrike ? ' [STEALTH AMBUSH]' : ''}!`
           );
@@ -856,6 +910,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     const hits = [];
 
     for (const p of peers.values()) {
+      if (p.deadTimer > 0 || p.hp <= 0) continue;
       const lastHit = hitCooldowns.get(p.id) || 0;
       if (now - lastHit < 280) continue;
 
@@ -921,9 +976,14 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
 
       p.char.root.position.set(p.x, p.y, p.z);
 
-      // Hide nameplate & floor ring when hidden in grass so PvP grass stealth actually conceals!
-      p.plate.sprite.visible = !p.hidden;
-      p.ring.visible = !p.hidden;
+      if (p.deadTimer > 0) {
+        p.deadTimer = Math.max(0, p.deadTimer - realDt);
+      }
+      const isDead = p.deadTimer > 0 || p.hp <= 0;
+      p.char.root.visible = !isDead;
+      // Hide nameplate & floor ring when dead OR hidden in grass so PvP grass stealth actually conceals!
+      p.plate.sprite.visible = !isDead && !p.hidden;
+      p.ring.visible = !isDead && !p.hidden;
 
       const hSpeed = Math.hypot(p.vx, p.vz);
       if (p.bowDraw && p.bowDraw.releaseTimer > 0) {

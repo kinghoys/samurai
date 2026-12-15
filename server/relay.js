@@ -180,6 +180,13 @@ export function attachMultiplayerRelay(httpServer, { path = '/ws' } = {}) {
             killerId: killer ? msg.killerId : null,
             killerName: killer ? killer.meta.name : null,
             stealthStrike: !!msg.stealthStrike,
+            x: msg.x ?? 0,
+            y: msg.y ?? 0,
+            z: msg.z ?? 0,
+            yaw: msg.yaw ?? 0,
+            kvx: msg.kvx ?? 0,
+            kvy: msg.kvy ?? 4.5,
+            kvz: msg.kvz ?? 0,
             scores: Array.from(room.values()).map((c) => ({
               id: c.meta.id,
               kills: c.meta.kills,

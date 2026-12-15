@@ -18,6 +18,7 @@ import { createGrassSystem } from './grass.js';
 import { createFirstPersonViewmodel } from './fpview.js';
 import { createMultiplayerSystem, generateRoomCode } from './multiplayer.js';
 import { createArrowSystem } from './arrows.js';
+import { createRagdollSystem } from './ragdoll.js';
 
 const canvas = document.querySelector('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -71,6 +72,7 @@ scene.add(character.root);
 const fpView = createFirstPersonViewmodel(camera);
 const vfx = createVFXSystem(scene);
 const arrowSystem = createArrowSystem(scene);
+const ragdollSystem = createRagdollSystem(scene, colliders);
 const grassSystem = createGrassSystem(scene);
 const enemySystem = createEnemySystem(scene, colliders);
 const bladeBasePos = new THREE.Vector3();
@@ -127,6 +129,9 @@ const elState = document.querySelector('#state-value');
 const elBeaconCount = document.querySelector('#beacon-count');
 const elTimer = document.querySelector('#timer-value');
 const elToast = document.querySelector('#toast');
+const elKoBanner = document.querySelector('#ko-banner');
+const elKoTitle = document.querySelector('#ko-title');
+const elKoTimer = document.querySelector('#ko-timer');
 const elVictory = document.querySelector('#victory-banner');
 const elVictoryTime = document.querySelector('#victory-time');
 const elVictoryBest = document.querySelector('#victory-best');
@@ -214,6 +219,8 @@ let fpMode = false;
 let inHomeScreen = true;
 let settingsOpen = false;
 let homeOrbitYaw = -0.58;
+let koTimer = 0;
+let localRagdollHandle = null;
 let fpYaw = player.yaw + Math.PI;
 let fpPitch = -0.05;
 let fpRoll = 0;
@@ -257,8 +264,14 @@ const camState = {
 };
 
 function resetCourse() {
+  koTimer = 0;
+  localRagdollHandle = null;
+  elKoBanner?.classList.add('hidden');
+  character.root.visible = !fpMode;
+  fpView.setVisible(fpMode);
   currentCheckpoint = { ...DEFAULT_SPAWN };
   player = createPlayerState(DEFAULT_SPAWN);
+  multiplayer?.resetHp?.();
   collectedCount = 0;
   elapsedTime = 0;
   runStarted = false;
@@ -317,7 +330,7 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (inHomeScreen || settingsOpen) return;
+  if (inHomeScreen || settingsOpen || koTimer > 0) return;
   sound.unlock();
   if (e.code === 'Space' && !e.repeat) {
     jumpQueuedPress = true;
@@ -529,7 +542,7 @@ function requestPointerLockSafe() {
 }
 
 canvas.addEventListener('mousedown', (e) => {
-  if (inHomeScreen || settingsOpen) return;
+  if (inHomeScreen || settingsOpen || koTimer > 0) return;
   sound.unlock();
   if (e.button === 0) {
     if (fpMode && document.pointerLockElement !== canvas) {
@@ -572,7 +585,7 @@ window.addEventListener('blur', () => {
   if (bowState.drawing) cancelBowDraw(true);
 });
 window.addEventListener('mousemove', (e) => {
-  if (inHomeScreen || settingsOpen) return;
+  if (inHomeScreen || settingsOpen || koTimer > 0) return;
   const sens = settings.sensitivity || 1.0;
   const ySign = settings.invertY ? -1 : 1;
   if (fpMode) {
@@ -667,17 +680,60 @@ const multiplayer = createMultiplayerSystem(scene, vfx, {
     beacons: collectedCount,
   }),
   onStatus: (msg) => showToast(msg),
+  onRemoteKO: (info) => {
+    sound.playSwordHit();
+    vfx.spawnShatter(info.x, info.y + 0.9, info.z, 14, 0xff4a2b);
+    ragdollSystem.spawn(
+      {
+        x: info.x,
+        y: info.y,
+        z: info.z,
+        yaw: info.yaw,
+        vx: info.vx,
+        vy: info.vy,
+        vz: info.vz,
+      },
+      {
+        visorColor: info.color || '#ff5a5f',
+        showSword: info.showSword !== false,
+        duration: 2.15,
+      }
+    );
+  },
   onLocalDamaged: (hit) => {
     sound.playSwordHit();
     vfx.spawnSparks(player.x, player.y + 1.0, player.z, { count: 14, color: 0xff5a5f, speed: 6.5, up: 3.0, life: 0.3 });
     vfx.spawnRing(player.x, player.y + 0.15, player.z, { color: 0xff5a5f, startScale: 0.35, endScale: 2.8, life: 0.28 });
-    camState.trauma = Math.min(0.65, camState.trauma + 0.42);
+    camState.trauma = Math.min(0.65, camState.trauma + 0.45);
     player.vx += hit.knockbackX;
     player.vy = Math.max(player.vy, hit.knockbackY);
     player.vz += hit.knockbackZ;
     if (hit.ko) {
+      if (bowState.drawing) cancelBowDraw(true);
+      koTimer = 2.2;
+      character.root.visible = false;
+      fpView.setVisible(false);
+      elCrosshair.classList.add('hidden');
       vfx.spawnShatter(player.x, player.y + 0.9, player.z, 14, 0xff4a2b);
-      respawnAtCheckpoint();
+      localRagdollHandle = ragdollSystem.spawn(
+        {
+          x: player.x,
+          y: player.y,
+          z: player.z,
+          yaw: player.yaw,
+          vx: player.vx * 0.85,
+          vy: Math.max(4.5, hit.knockbackY + 2.5),
+          vz: player.vz * 0.85,
+        },
+        {
+          visorColor: currentWeapon.edgeColor,
+          showSword: !currentWeapon.isRanged,
+          duration: 2.15,
+        }
+      );
+      elKoTitle.textContent = `ELIMINATED BY ${hit.fromName.toUpperCase()}${hit.stealthStrike ? ' [AMBUSH]' : ''}`;
+      elKoTimer.textContent = `Respawning in ${koTimer.toFixed(1)}s...`;
+      elKoBanner.classList.remove('hidden');
       showToast(`KO by ${hit.fromName}!`);
     } else {
       showToast(`Hit by ${hit.fromName} (-${Math.round(hit.damage)} HP)`);
@@ -844,6 +900,11 @@ function syncHomeUI() {
 
 function openHomeScreen() {
   inHomeScreen = true;
+  koTimer = 0;
+  localRagdollHandle = null;
+  elKoBanner?.classList.add('hidden');
+  character.root.visible = true;
+  fpView.setVisible(false);
   if (document.pointerLockElement === canvas) {
     document.exitPointerLock?.();
   }
@@ -1135,8 +1196,8 @@ renderer.setAnimationLoop(() => {
   }
   const dt = hitStopTimer > 0 ? realDt * 0.06 : realDt;
 
-  // Fixed 60 Hz physics step (paused while Home Screen or Settings modal is open)
-  if (!inHomeScreen && !settingsOpen) {
+  // Fixed 60 Hz physics step (paused while Home Screen, Settings modal, or KO ragdoll timer is active)
+  if (!inHomeScreen && !settingsOpen && koTimer <= 0) {
     accumulator += dt;
     while (accumulator >= FIXED_DT) {
       const inp = readMoveInput();
@@ -1558,7 +1619,10 @@ renderer.setAnimationLoop(() => {
   });
 
   // Update live movement state pill
-  if (wallSplatToastTimer > 0) {
+  if (koTimer > 0) {
+    elState.textContent = 'ELIMINATED';
+    elState.style.color = '#ff5a5f';
+  } else if (wallSplatToastTimer > 0) {
     elState.textContent = 'WALL-SPLAT!';
     elState.style.color = '#ffd166';
   } else if (bowState.drawing && currentWeapon.isRanged) {
@@ -1644,7 +1708,24 @@ renderer.setAnimationLoop(() => {
     }
   }
 
-  // Update pooled VFX & dust particles (use realDt so effects stay lively during brief hit-stop)
+  // Handle KO death ragdoll countdown & respawn
+  if (koTimer > 0) {
+    koTimer = Math.max(0, koTimer - realDt);
+    elKoTimer.textContent = `Respawning in ${koTimer.toFixed(1)}s...`;
+    if (koTimer <= 0) {
+      elKoBanner.classList.add('hidden');
+      localRagdollHandle = null;
+      respawnAtCheckpoint();
+      multiplayer.resetHp();
+      character.root.visible = !fpMode;
+      fpView.setVisible(fpMode);
+      elCrosshair.classList.toggle('hidden', !fpMode);
+      vfx.spawnRing(player.x, player.y + 0.12, player.z, { color: 0x38e8ff, startScale: 0.3, endScale: 2.4, life: 0.32 });
+    }
+  }
+
+  // Update pooled VFX, ragdolls & dust particles (use realDt so effects stay lively during brief hit-stop)
+  ragdollSystem.step(realDt);
   vfx.update(realDt);
   for (const p of dustPool) {
     if (p.life <= 0) continue;
@@ -1683,6 +1764,20 @@ renderer.setAnimationLoop(() => {
       camState.focus.x + Math.sin(homeOrbitYaw) * horizDist,
       camState.focus.y + vertDist,
       camState.focus.z + Math.cos(homeOrbitYaw) * horizDist
+    );
+    camera.lookAt(camState.focus);
+  } else if (koTimer > 0) {
+    // Watch own tumbling cannon-es physics ragdoll in 3rd-person death cam during 2.2s countdown
+    const rp = localRagdollHandle?.getPelvisPos?.() || { x: rx, y: ry + 0.9, z: rz };
+    pipeline.setEnabled(tiltEnabled);
+    camState.focus.lerp(new THREE.Vector3(rp.x, rp.y + 0.3, rp.z), 1 - Math.exp(-8 * realDt));
+    const deathYaw = camState.yaw + (2.2 - koTimer) * 0.45;
+    const horizDist = Math.cos(0.55) * 14.5;
+    const vertDist = Math.sin(0.55) * 14.5;
+    camera.position.set(
+      camState.focus.x + Math.sin(deathYaw) * horizDist,
+      camState.focus.y + vertDist,
+      camState.focus.z + Math.cos(deathYaw) * horizDist
     );
     camera.lookAt(camState.focus);
   } else if (fpMode) {
