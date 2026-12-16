@@ -19,6 +19,53 @@ const ICE_SERVERS = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
+const ENV = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {};
+if (ENV.VITE_TURN_URL) {
+  const turnEntry = { urls: ENV.VITE_TURN_URL };
+  if (ENV.VITE_TURN_USER) turnEntry.username = ENV.VITE_TURN_USER;
+  if (ENV.VITE_TURN_PASS) turnEntry.credential = ENV.VITE_TURN_PASS;
+  ICE_SERVERS.push(turnEntry);
+}
+
+const round3 = (n) => Math.round((n || 0) * 1000) / 1000;
+
+function packCompactState(s, extra) {
+  const out = {
+    x: round3(s.x),
+    y: round3(s.y),
+    z: round3(s.z),
+    vx: round3(s.vx),
+    vy: round3(s.vy),
+    vz: round3(s.vz),
+    yaw: round3(s.yaw),
+    seq: extra.seq,
+    hp: extra.hp,
+  };
+  if (extra.rtt > 0) out.rtt = extra.rtt;
+  if (s.grounded) out.grounded = 1;
+  if (s.dashing) out.dashing = 1;
+  if (s.stance && s.stance !== 'stand') out.stance = s.stance;
+  if (s.hidden) out.hidden = 1;
+  if (s.mode && s.mode !== 'normal') out.mode = s.mode;
+  if (s.hang) out.hang = s.hang;
+  if (s.climb) out.climb = s.climb;
+  if (s.wallrun) out.wallrun = s.wallrun;
+  if (s.weaponId && s.weaponId !== 'katana') out.weaponId = s.weaponId;
+  else out.weaponId = 'katana';
+  if (s.beacons > 0) out.beacons = s.beacons;
+  if (extra.guarding) out.guarding = 1;
+  if (extra.parryActive) out.parryActive = 1;
+  if (s.bowDraw && (s.bowDraw.drawing || s.bowDraw.releaseTimer > 0)) {
+    out.bowDraw = {
+      drawing: !!s.bowDraw.drawing,
+      charge: round3(s.bowDraw.charge),
+      releaseTimer: round3(s.bowDraw.releaseTimer),
+      lastShotCharge: round3(s.bowDraw.lastShotCharge),
+    };
+  }
+  return out;
+}
+
 export function generateRoomCode(len = 5) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
@@ -118,9 +165,19 @@ function createNameplateSprite(name, colorHex) {
   return { sprite, redraw, dispose: () => { tex.dispose(); mat.dispose(); } };
 }
 
-const INTERP_DELAY_MS = 78;
-const MAX_EXTRAP_SEC = 0.12;
+const INTERP_DELAY_MS = 58;
+const MAX_EXTRAP_SEC = 0.14;
 const PARRY_WINDOW_MS = 260;
+
+function hermite(p0, v0, p1, v1, t, spanSec) {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const h00 = 2 * t3 - 3 * t2 + 1;
+  const h10 = t3 - 2 * t2 + t;
+  const h01 = -2 * t3 + 3 * t2;
+  const h11 = t3 - t2;
+  return h00 * p0 + h10 * (v0 * spanSec) + h01 * p1 + h11 * (v1 * spanSec);
+}
 
 function lerpAngle(a, b, t) {
   let d = b - a;
@@ -193,6 +250,10 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
   const hitCooldowns = new Map(); // peerId -> timestamp ms
   const localHistory = [];
   let nextSlot = 1;
+  let localSeq = 0;
+  let lastSentMetaKey = '';
+  let lastSentPos = null;
+  let lastSentYaw = 0;
 
   // Fallback WS if WebRTC cloud signaling cannot be reached on localhost
   let wsFallback = null;
@@ -274,6 +335,8 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
       guarding: false,
       parryUntil: 0,
       rttMs: 0,
+      lastSeq: -1,
+      afterimageTimer: 0,
       snapshots: [
         {
           t: performance.now(),
@@ -371,11 +434,20 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     if (!st) return;
     const p = peers.get(id) || createRemotePeer(id, { name: 'Ninja' }, st);
     if (!p) return;
+    if (typeof st.seq === 'number') {
+      if (st.seq <= p.lastSeq) return;
+      p.lastSeq = st.seq;
+    }
 
     const now = performance.now();
-    p.targetX = st.x ?? p.targetX;
-    p.targetY = st.y ?? p.targetY;
-    p.targetZ = st.z ?? p.targetZ;
+    const nextX = st.x ?? p.targetX;
+    const nextY = st.y ?? p.targetY;
+    const nextZ = st.z ?? p.targetZ;
+    const jumpDist = Math.hypot(nextX - p.targetX, nextY - p.targetY, nextZ - p.targetZ);
+
+    p.targetX = nextX;
+    p.targetY = nextY;
+    p.targetZ = nextZ;
     p.vx = st.vx ?? 0;
     p.vy = st.vy ?? 0;
     p.vz = st.vz ?? 0;
@@ -401,21 +473,30 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
       p.parryUntil = Math.max(p.parryUntil, now + 90);
     }
 
-    pushHistorySample(
-      p.snapshots,
-      {
-        t: now,
-        x: p.targetX,
-        y: p.targetY,
-        z: p.targetZ,
-        vx: p.vx,
-        vy: p.vy,
-        vz: p.vz,
-        yaw: p.targetYaw,
-      },
-      900,
-      28
-    );
+    const snapSample = {
+      t: now,
+      x: p.targetX,
+      y: p.targetY,
+      z: p.targetZ,
+      vx: p.vx,
+      vy: p.vy,
+      vz: p.vz,
+      yaw: p.targetYaw,
+    };
+    if (jumpDist > 3.5) {
+      // Clean teleport/respawn snap instead of interpolating across the arena
+      p.x = nextX;
+      p.y = nextY;
+      p.z = nextZ;
+      p.yaw = p.targetYaw;
+      p.snapshots = [snapSample];
+    } else {
+      const prevSnap = p.snapshots[p.snapshots.length - 1];
+      if (prevSnap && now - prevSnap.t > 120) {
+        pushHistorySample(p.snapshots, { ...prevSnap, t: now - 35 }, 900, 32);
+      }
+      pushHistorySample(p.snapshots, snapSample, 900, 32);
+    }
     pushHistorySample(
       p.worldHistory,
       {
@@ -427,7 +508,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         parryUntil: p.parryUntil,
       },
       1100,
-      36
+      44
     );
 
     const prevHp = p.hp;
@@ -436,6 +517,13 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     p.hp = typeof st.hp === 'number' ? st.hp : p.hp;
     if (typeof st.hp === 'number' && st.hp > 0 && p.deadTimer > 0 && p.deadTimer < 2.0) {
       p.deadTimer = 0;
+    }
+    if (prevHp <= 0 && p.hp > 0) {
+      p.x = nextX;
+      p.y = nextY;
+      p.z = nextZ;
+      p.snapshots = [snapSample];
+      vfx.spawnRing(nextX, nextY + 0.14, nextZ, { color: 0x38e8ff, startScale: 0.35, endScale: 2.4, life: 0.32 });
     }
     if (typeof st.beacons === 'number') p.meta.beacons = st.beacons;
 
@@ -882,17 +970,21 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
   }
 
   function tryLocalWebSocketFallback(targetRoom) {
-    if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
-      callbacks.onStatus?.('Signaling server unreachable — check internet connection');
+    const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    const customWsBase = ENV.VITE_WS_URL ? String(ENV.VITE_WS_URL).replace(/\/+$/, '') : '';
+    if (!isLocal && !customWsBase) {
+      callbacks.onStatus?.('Signaling server unreachable — check internet or set TURN/WS');
       notifyChange();
       return;
     }
     try { peer?.destroy(); } catch {}
     peer = null;
-    transportLabel = 'Local WS';
+    transportLabel = customWsBase ? 'Relay WS' : 'Local WS';
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const baseUrl = customWsBase || `${proto}//${location.host}/ws`;
+    const sep = baseUrl.includes('?') ? '&' : '?';
     const ws = new WebSocket(
-      `${proto}//${location.host}/ws?room=${encodeURIComponent(targetRoom)}&name=${encodeURIComponent(localName)}`
+      `${baseUrl}${sep}room=${encodeURIComponent(targetRoom)}&name=${encodeURIComponent(localName)}`
     );
     wsFallback = ws;
     ws.addEventListener('open', () => {
@@ -1298,10 +1390,19 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
       );
     }
 
-    // Entity Interpolation (~78ms past snapshot buffer) + short Dead-Reckoning Extrapolation
+    // Cubic Hermite Entity Interpolation (~58ms buffer) + micro-smoothing + Dead-Reckoning Extrapolation
     const renderTime = now - INTERP_DELAY_MS;
+    const microBlend = 1 - Math.exp(-38 * realDt);
     for (const p of peers.values()) {
       const snaps = p.snapshots;
+      let tx = p.targetX;
+      let ty = p.targetY;
+      let tz = p.targetZ;
+      let tYaw = p.targetYaw;
+      let animVx = p.vx;
+      let animVy = p.vy;
+      let animVz = p.vz;
+
       if (snaps && snaps.length >= 2) {
         while (snaps.length > 2 && snaps[1].t < renderTime) {
           snaps.shift();
@@ -1309,26 +1410,33 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         const s0 = snaps[0];
         const s1 = snaps[1];
         if (s0 && s1 && renderTime <= s1.t) {
-          const span = s1.t - s0.t;
-          const alpha = span > 0.001 ? Math.max(0, Math.min(1, (renderTime - s0.t) / span)) : 1;
-          p.x = s0.x + (s1.x - s0.x) * alpha;
-          p.y = s0.y + (s1.y - s0.y) * alpha;
-          p.z = s0.z + (s1.z - s0.z) * alpha;
-          p.yaw = lerpAngle(s0.yaw, s1.yaw, alpha);
+          const spanMs = s1.t - s0.t;
+          const spanSec = Math.min(0.15, Math.max(0.001, spanMs * 0.001));
+          const alpha = spanMs > 0.001 ? Math.max(0, Math.min(1, (renderTime - s0.t) / spanMs)) : 1;
+          tx = hermite(s0.x, s0.vx, s1.x, s1.vx, alpha, spanSec);
+          ty = hermite(s0.y, s0.vy, s1.y, s1.vy, alpha, spanSec);
+          tz = hermite(s0.z, s0.vz, s1.z, s1.vz, alpha, spanSec);
+          tYaw = lerpAngle(s0.yaw, s1.yaw, alpha);
+          animVx = s0.vx + (s1.vx - s0.vx) * alpha;
+          animVy = s0.vy + (s1.vy - s0.vy) * alpha;
+          animVz = s0.vz + (s1.vz - s0.vz) * alpha;
         } else {
           const latest = snaps[snaps.length - 1];
           const extrapSec = Math.min(MAX_EXTRAP_SEC, Math.max(0, (renderTime - latest.t) * 0.001));
-          const targetExX = latest.x + latest.vx * extrapSec;
-          const targetExY = latest.y + latest.vy * extrapSec * 0.5;
-          const targetExZ = latest.z + latest.vz * extrapSec;
-          const blend = 1 - Math.exp(-20 * realDt);
-          p.x += (targetExX - p.x) * blend;
-          p.y += (targetExY - p.y) * blend;
-          p.z += (targetExZ - p.z) * blend;
-          p.yaw = lerpAngle(p.yaw, latest.yaw, blend);
+          tx = latest.x + latest.vx * extrapSec;
+          ty = latest.y + latest.vy * extrapSec * 0.5;
+          tz = latest.z + latest.vz * extrapSec;
+          tYaw = latest.yaw;
+          animVx = latest.vx;
+          animVy = latest.vy;
+          animVz = latest.vz;
         }
+        p.x += (tx - p.x) * microBlend;
+        p.y += (ty - p.y) * microBlend;
+        p.z += (tz - p.z) * microBlend;
+        p.yaw = lerpAngle(p.yaw, tYaw, microBlend);
       } else {
-        const posBlend = 1 - Math.exp(-16 * realDt);
+        const posBlend = 1 - Math.exp(-20 * realDt);
         p.x += (p.targetX - p.x) * posBlend;
         p.y += (p.targetY - p.y) * posBlend;
         p.z += (p.targetZ - p.z) * posBlend;
@@ -1346,13 +1454,13 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
       p.plate.sprite.visible = !isDead && !p.hidden;
       p.ring.visible = !isDead && !p.hidden;
 
-      const hSpeed = Math.hypot(p.vx, p.vz);
+      const hSpeed = Math.hypot(animVx, animVz);
       if (p.bowDraw && p.bowDraw.releaseTimer > 0) {
         p.bowDraw.releaseTimer = Math.max(0, p.bowDraw.releaseTimer - realDt);
       }
       p.char.update(realDt, {
         horizSpeed: hSpeed,
-        velY: p.vy,
+        velY: animVy,
         grounded: p.grounded,
         dashing: p.dashing,
         stance: p.stance,
@@ -1368,9 +1476,34 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         parryActive: p.guarding && now <= p.parryUntil,
       });
 
-      if (p.char.isSwinging) {
+      const w = WEAPONS[p.meta.weaponId] || WEAPONS.katana;
+      if (!isDead && p.dashing) {
+        p.afterimageTimer -= realDt;
+        if (p.afterimageTimer <= 0) {
+          p.afterimageTimer = 0.045;
+          vfx.spawnAfterimage(p.x, p.y, p.z, p.yaw, w.dashTrailColor);
+          vfx.spawnSparks(p.x, p.y + 0.85, p.z, {
+            count: 2,
+            color: w.dashTrailColor,
+            speed: 2.2,
+            up: 0.9,
+            life: 0.2,
+            scale: 0.85,
+          });
+        }
+      } else if (!isDead && p.mode === 'wallrun' && Math.random() < 0.35) {
+        vfx.spawnSparks(p.x, p.y + 0.35, p.z, {
+          count: 1,
+          color: w.trailColor,
+          speed: 2.2,
+          up: 1.2,
+          life: 0.18,
+          scale: 0.75,
+        });
+      }
+
+      if (!isDead && p.char.isSwinging) {
         p.char.getBladeTipWorldPos(p.bladeTipPos);
-        const w = WEAPONS[p.meta.weaponId] || WEAPONS.katana;
         vfx.spawnSparks(p.bladeTipPos.x, p.bladeTipPos.y, p.bladeTipPos.z, {
           count: 1,
           color: p.char.comboStep === 5 ? w.dashTrailColor : w.trailColor,
@@ -1384,19 +1517,42 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
 
     if (!active || !connected) return;
 
-    // 30 Hz local state broadcast (~33ms intervals inside 78ms interp buffer)
+    // 40 Hz active / 2 Hz idle broadcast + compact packed state + instant flush on transitions
+    const metaKey = `${localSnapshot?.weaponId}|${localGuarding}|${!!localSnapshot?.dashing}|${localSnapshot?.mode}|${localSnapshot?.stance}|${!!localSnapshot?.bowDraw?.drawing}|${localHp}`;
+    const movedDist = lastSentPos
+      ? Math.hypot(
+          (localSnapshot?.x ?? 0) - lastSentPos.x,
+          (localSnapshot?.y ?? 0) - lastSentPos.y,
+          (localSnapshot?.z ?? 0) - lastSentPos.z
+        )
+      : 99;
+    let yawDiff = Math.abs((localSnapshot?.yaw ?? 0) - lastSentYaw);
+    if (yawDiff > Math.PI) yawDiff = Math.PI * 2 - yawDiff;
+    const isMoving =
+      movedDist > 0.003 ||
+      yawDiff > 0.004 ||
+      Math.hypot(localSnapshot?.vx || 0, localSnapshot?.vy || 0, localSnapshot?.vz || 0) > 0.05 ||
+      !!localSnapshot?.dashing ||
+      !!localSnapshot?.bowDraw?.drawing ||
+      (localSnapshot?.bowDraw?.releaseTimer || 0) > 0;
+    const forceFlush = metaKey !== lastSentMetaKey || movedDist > 2.5;
+    const interval = isMoving ? 1 / 40 : 0.5;
+
     sendAccum += realDt;
-    if (sendAccum >= 1 / 30) {
+    if (sendAccum >= interval || forceFlush) {
       sendAccum = 0;
+      lastSentMetaKey = metaKey;
+      lastSentPos = { x: localSnapshot?.x ?? 0, y: localSnapshot?.y ?? 0, z: localSnapshot?.z ?? 0 };
+      lastSentYaw = localSnapshot?.yaw ?? 0;
       sendPacket({
         type: 'state',
-        state: {
-          ...localSnapshot,
+        state: packCompactState(localSnapshot || {}, {
+          seq: ++localSeq,
           hp: localHp,
           rtt: rttMs,
           guarding: localGuarding,
           parryActive: localGuarding && now - localParryStartMs <= PARRY_WINDOW_MS,
-        },
+        }),
       });
     }
 

@@ -82,6 +82,11 @@ export function createGrassSystem(scene) {
   const groundPadGeom = new THREE.PlaneGeometry(1, 1);
   groundPadGeom.rotateX(-Math.PI * 2 * 0.25);
 
+  const grassRoot = new THREE.Group();
+  grassRoot.name = 'greybox-grass-root';
+  scene.add(grassRoot);
+  let enabled = true;
+
   const groundGroup = new THREE.Group();
   for (const patch of patches) {
     const pad = new THREE.Mesh(groundPadGeom, groundPadMat);
@@ -92,7 +97,7 @@ export function createGrassSystem(scene) {
     pad.receiveShadow = true;
     groundGroup.add(pad);
   }
-  scene.add(groundGroup);
+  grassRoot.add(groundGroup);
 
   function buildGrassMaterial(
     sourceMat,
@@ -237,7 +242,7 @@ export function createGrassSystem(scene) {
 
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-      scene.add(inst);
+      grassRoot.add(inst);
       meshes.push(inst);
     }
 
@@ -470,7 +475,7 @@ export function createGrassSystem(scene) {
   });
 
   function getCoverAt(x, y, z) {
-    if (y > 0.45) return null;
+    if (!enabled || y > 0.45) return null;
     for (const p of patches) {
       const dx = x - p.x;
       const dz = z - p.z;
@@ -482,8 +487,14 @@ export function createGrassSystem(scene) {
   }
 
   function update(dt, playerX, playerY, playerZ) {
+    if (!enabled) return;
     uniforms.uTime.value += dt;
     uniforms.uPlayerPos.value.set(playerX, playerY, playerZ);
+  }
+
+  function setEnabled(v) {
+    enabled = !!v;
+    grassRoot.visible = enabled;
   }
 
   return {
@@ -491,5 +502,6 @@ export function createGrassSystem(scene) {
     foliageMeshes,
     getCoverAt,
     update,
+    setEnabled,
   };
 }

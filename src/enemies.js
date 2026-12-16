@@ -30,6 +30,11 @@ export function createEnemySystem(scene, colliders) {
     metalness: 0.65,
   });
 
+  const enemyGroup = new THREE.Group();
+  enemyGroup.name = 'greybox-enemies';
+  scene.add(enemyGroup);
+  let enabled = true;
+
   const enemies = [];
   const torsoGeom = new THREE.CapsuleGeometry(0.22, 0.34, 6, 10);
   const headGeom = new THREE.SphereGeometry(0.15, 10, 8);
@@ -78,7 +83,7 @@ export function createEnemySystem(scene, colliders) {
     splatRing.visible = false;
     group.add(splatRing);
 
-    scene.add(group);
+    enemyGroup.add(group);
     enemies.push({
       spawn: { ...s },
       x: s.x,
@@ -104,6 +109,7 @@ export function createEnemySystem(scene, colliders) {
   }
 
   function step(dt, player, isPlayerHidden = false) {
+    if (!enabled) return;
     const now = performance.now() * 0.001;
 
     for (const e of enemies) {
@@ -234,6 +240,7 @@ export function createEnemySystem(scene, colliders) {
     onWallSplat,
     isStealthStrike = false
   ) {
+    if (!enabled) return [];
     const hits = [];
     for (const e of enemies) {
       if (e.respawnTimer > 0) continue;
@@ -273,9 +280,15 @@ export function createEnemySystem(scene, colliders) {
     return hits;
   }
 
+  function setEnabled(v) {
+    enabled = !!v;
+    enemyGroup.visible = enabled;
+  }
+
   return {
     enemies,
     step,
     resolveSlash,
+    setEnabled,
   };
 }

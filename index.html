@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Greybox Parkour Prototype</title>
+    <title>Samurai Shadow — Parkour &amp; Duel Arena</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -14,7 +14,7 @@
         <div class="hud-top">
           <div class="pill brand-pill">
             <span class="dot"></span>
-            <span>GREYBOX PARKOUR</span>
+            <span>SAMURAI SHADOW</span>
           </div>
 
           <div class="hud-stats">
@@ -82,6 +82,7 @@
         </div>
       </div>
 
+      <div id="bow-focus-vignette" class="bow-focus-vignette"></div>
       <div id="crosshair" class="crosshair hidden"></div>
       <div id="toast" class="toast hidden"></div>
 
@@ -120,58 +121,104 @@
     <!-- Home Screen Overlay -->
     <div id="home-screen" class="overlay-screen">
       <div class="home-card">
-        <div class="home-badge">
-          <span class="dot"></span>
-          <span>NINJA PARKOUR &amp; STEALTH ARENA</span>
-          <span id="home-best-time" class="home-best">BEST: --:--.-</span>
-        </div>
+        <div class="home-grid">
+          <div class="home-hero-col">
+            <div class="home-badge">
+              <span class="dot"></span>
+              <span>NINJA PARKOUR &amp; DUEL ARENA</span>
+              <span id="home-best-time" class="home-best">BEST: --:--.-</span>
+            </div>
 
-        <h1 class="home-title">GREYBOX PARKOUR</h1>
-        <p class="home-sub">
-          Wall-run across gaps, vanish into tall &amp; low grass, switch between 3rd-person diorama &amp; 1st-person combat, or duel friends online.
+            <div class="home-brand-block">
+              <h1 class="home-title">SAMURAI SHADOW</h1>
+              <p class="home-sub">
+                Wall-run across shrine terraces, stealth-ambush from grass, parry blades in slow-mo hit-stop, or snipe rivals with the Astral Bow.
+              </p>
+            </div>
+
+            <div class="home-actions">
+              <button id="btn-home-play" class="btn primary home-play-btn">PLAY SOLO</button>
+              <button id="btn-home-settings" class="btn home-sec-btn">SETTINGS</button>
+            </div>
+
+            <div class="home-multi-box">
+              <div class="home-multi-head">
+                <span class="home-label">ONLINE MULTIPLAYER (FREE P2P)</span>
+                <span class="home-multi-note">Cross-state room codes</span>
+              </div>
+              <div class="home-multi-row">
+                <input id="home-name" class="multi-input" type="text" maxlength="16" placeholder="Your Ninja Name" />
+                <button id="btn-home-host" class="btn primary small-btn">Host Room</button>
+                <button id="btn-home-join" class="btn cyan-btn small-btn">Join Room</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="home-config-col">
+            <div class="home-panel-box">
+              <div class="home-group">
+                <span class="home-label">ARENA MAP</span>
+                <div class="seg-group" id="home-map-picks">
+                  <button class="seg-btn active" data-map="samurai">Samurai Shrine (New)</button>
+                  <button class="seg-btn" data-map="greybox">Greybox Course</button>
+                </div>
+              </div>
+
+              <div class="home-group">
+                <span class="home-label">CAMERA VIEW</span>
+                <div class="seg-group" id="home-view-picks">
+                  <button class="seg-btn active" data-view="3rd">3rd Person</button>
+                  <button class="seg-btn" data-view="1st">1st Person</button>
+                </div>
+              </div>
+
+              <div class="home-group">
+                <span class="home-label">LOADOUT WEAPON (KEYS 1–9)</span>
+                <div class="seg-group weapon-grid" id="home-weapon-picks">
+                  <button class="seg-btn weapon-card active" data-weapon="katana"><span>[1] Katana</span><small>Agile</small></button>
+                  <button class="seg-btn weapon-card" data-weapon="twin"><span>[2] Twin Daggers</span><small>Dual</small></button>
+                  <button class="seg-btn weapon-card" data-weapon="odachi"><span>[3] Odachi</span><small>Heavy</small></button>
+                  <button class="seg-btn weapon-card" data-weapon="estoc"><span>[4] Estoc</span><small>Thrust</small></button>
+                  <button class="seg-btn weapon-card" data-weapon="axe"><span>[5] Battle Axe</span><small>Cleave</small></button>
+                  <button class="seg-btn weapon-card" data-weapon="hammer"><span>[6] War Hammer</span><small>Slam</small></button>
+                  <button class="seg-btn weapon-card" data-weapon="saber"><span>[7] Saber</span><small>Swift</small></button>
+                  <button class="seg-btn weapon-card" data-weapon="mace"><span>[8] War Mace</span><small>Crush</small></button>
+                  <button class="seg-btn weapon-card" data-weapon="bow"><span>[9] Astral Bow</span><small>Ranged</small></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Join Room Code Modal -->
+    <div id="join-modal" class="overlay-screen hidden">
+      <div class="join-card">
+        <div class="settings-head">
+          <div>
+            <div class="settings-kicker">ONLINE P2P MATCH</div>
+            <h2>ENTER ROOM CODE</h2>
+          </div>
+          <button id="btn-join-close" class="btn">Close</button>
+        </div>
+        <p class="join-sub">
+          Type your friend's 5-character room code or paste an invite link (<code>?room=...</code>) to connect directly.
         </p>
-
-        <div class="home-actions">
-          <button id="btn-home-play" class="btn primary home-play-btn">PLAY SOLO</button>
-          <button id="btn-home-settings" class="btn home-sec-btn">SETTINGS</button>
+        <div class="join-fields">
+          <label class="setting-row">
+            <span>Room Code or Invite Link</span>
+            <input id="input-join-code" class="multi-input join-code-input" type="text" maxlength="96" placeholder="E.G. K7M4P" autocomplete="off" />
+          </label>
+          <label class="setting-row">
+            <span>Ninja Name</span>
+            <input id="input-join-name" class="multi-input" type="text" maxlength="16" placeholder="Your Ninja Name" />
+          </label>
         </div>
-
-        <div class="home-loadout">
-          <div class="home-group">
-            <span class="home-label">LOADOUT WEAPON (KEYS 1–9)</span>
-            <div class="seg-group weapon-grid" id="home-weapon-picks">
-              <button class="seg-btn active" data-weapon="katana">[1] Katana</button>
-              <button class="seg-btn" data-weapon="twin">[2] Twin Daggers</button>
-              <button class="seg-btn" data-weapon="odachi">[3] Odachi</button>
-              <button class="seg-btn" data-weapon="estoc">[4] Estoc</button>
-              <button class="seg-btn" data-weapon="axe">[5] Battle Axe</button>
-              <button class="seg-btn" data-weapon="hammer">[6] War Hammer</button>
-              <button class="seg-btn" data-weapon="saber">[7] Saber</button>
-              <button class="seg-btn" data-weapon="mace">[8] War Mace</button>
-              <button class="seg-btn" data-weapon="bow">[9] Astral Bow</button>
-            </div>
-          </div>
-
-          <div class="home-group">
-            <span class="home-label">CAMERA VIEW</span>
-            <div class="seg-group" id="home-view-picks">
-              <button class="seg-btn active" data-view="3rd">3rd Person</button>
-              <button class="seg-btn" data-view="1st">1st Person</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="home-multi-box">
-          <div class="home-multi-head">
-            <span class="home-label">PLAY WITH FRIENDS (ONLINE P2P)</span>
-            <span class="home-multi-note">Works across states via invite link</span>
-          </div>
-          <div class="home-multi-row">
-            <input id="home-name" class="multi-input" type="text" maxlength="16" placeholder="Ninja Name" />
-            <input id="home-room" class="multi-input room-input" type="text" maxlength="12" placeholder="ROOM" />
-            <button id="btn-home-host" class="btn primary small-btn">Host Room</button>
-            <button id="btn-home-join" class="btn small-btn">Join Room</button>
-          </div>
+        <div id="join-error" class="join-error hidden">Please enter a valid room code.</div>
+        <div class="settings-footer">
+          <button id="btn-join-cancel" class="btn">Cancel</button>
+          <button id="btn-join-confirm" class="btn primary">Join Room</button>
         </div>
       </div>
     </div>

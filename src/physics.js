@@ -476,6 +476,8 @@ export function stepPlayer(state, input, colliders, events, weapon = null) {
           endZ: topZ,
           ledgeY: hg.ledgeY,
           yaw: state.yaw,
+          nx: hg.nx,
+          nz: hg.nz,
         };
         state.hang = null;
         state.lastPressTick = -10000;

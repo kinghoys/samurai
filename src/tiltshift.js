@@ -87,5 +87,15 @@ export function createTiltShiftPipeline(renderer, scene, camera) {
     vPass.enabled = enabled;
   }
 
-  return { composer, setSize, setEnabled };
+  function setFocusClarity(clarity = 0) {
+    const c = Math.max(0, Math.min(1, clarity));
+    const blur = 1 - c * 0.96;
+    const band = 0.16 + c * 0.30;
+    hPass.uniforms.uBlurStrength.value = blur;
+    vPass.uniforms.uBlurStrength.value = blur;
+    hPass.uniforms.uFocusBand.value = band;
+    vPass.uniforms.uFocusBand.value = band;
+  }
+
+  return { composer, setSize, setEnabled, setFocusClarity };
 }

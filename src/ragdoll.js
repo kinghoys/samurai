@@ -25,56 +25,66 @@ export function createRagdollSystem(scene, colliders) {
 
   const WORLD_GROUP = 1;
   const RAGDOLL_GROUP = 2;
+  const worldBodies = [];
 
-  for (const c of colliders) {
-    if (c.type === 'box') {
-      const hx = (c.maxX - c.minX) * 0.5;
-      const hy = (c.maxY - c.minY) * 0.5;
-      const hz = (c.maxZ - c.minZ) * 0.5;
-      const body = new CANNON.Body({
-        mass: 0,
-        material: worldMat,
-        collisionFilterGroup: WORLD_GROUP,
-        collisionFilterMask: RAGDOLL_GROUP,
-      });
-      body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
-      body.position.set(
-        (c.minX + c.maxX) * 0.5,
-        (c.minY + c.maxY) * 0.5,
-        (c.minZ + c.maxZ) * 0.5
-      );
-      world.addBody(body);
-    } else if (c.type === 'ramp') {
-      const span = c.axis === 'x' ? c.maxX - c.minX : c.maxZ - c.minZ;
-      const rise = c.yEnd - c.yStart;
-      const slopeLen = Math.hypot(span, rise);
-      const angle = Math.atan2(rise, span) * c.dir;
-      const thick = c.thickness * 0.5;
+  function rebuildWorldColliders(nextColliders) {
+    while (worldBodies.length) {
+      world.removeBody(worldBodies.pop());
+    }
+    for (const c of nextColliders) {
+      if (c.type === 'box') {
+        const hx = (c.maxX - c.minX) * 0.5;
+        const hy = (c.maxY - c.minY) * 0.5;
+        const hz = (c.maxZ - c.minZ) * 0.5;
+        const body = new CANNON.Body({
+          mass: 0,
+          material: worldMat,
+          collisionFilterGroup: WORLD_GROUP,
+          collisionFilterMask: RAGDOLL_GROUP,
+        });
+        body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
+        body.position.set(
+          (c.minX + c.maxX) * 0.5,
+          (c.minY + c.maxY) * 0.5,
+          (c.minZ + c.maxZ) * 0.5
+        );
+        world.addBody(body);
+        worldBodies.push(body);
+      } else if (c.type === 'ramp') {
+        const span = c.axis === 'x' ? c.maxX - c.minX : c.maxZ - c.minZ;
+        const rise = c.yEnd - c.yStart;
+        const slopeLen = Math.hypot(span, rise);
+        const angle = Math.atan2(rise, span) * c.dir;
+        const thick = c.thickness * 0.5;
 
-      const hx = c.axis === 'x' ? slopeLen * 0.5 : (c.maxX - c.minX) * 0.5;
-      const hz = c.axis === 'z' ? slopeLen * 0.5 : (c.maxZ - c.minZ) * 0.5;
-      const body = new CANNON.Body({
-        mass: 0,
-        material: worldMat,
-        collisionFilterGroup: WORLD_GROUP,
-        collisionFilterMask: RAGDOLL_GROUP,
-      });
-      body.addShape(new CANNON.Box(new CANNON.Vec3(hx, thick, hz)));
+        const hx = c.axis === 'x' ? slopeLen * 0.5 : (c.maxX - c.minX) * 0.5;
+        const hz = c.axis === 'z' ? slopeLen * 0.5 : (c.maxZ - c.minZ) * 0.5;
+        const body = new CANNON.Body({
+          mass: 0,
+          material: worldMat,
+          collisionFilterGroup: WORLD_GROUP,
+          collisionFilterMask: RAGDOLL_GROUP,
+        });
+        body.addShape(new CANNON.Box(new CANNON.Vec3(hx, thick, hz)));
 
-      const midY = (c.yStart + c.yEnd) * 0.5 - thick;
-      body.position.set(
-        (c.minX + c.maxX) * 0.5,
-        midY,
-        (c.minZ + c.maxZ) * 0.5
-      );
-      if (c.axis === 'z') {
-        body.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -angle);
-      } else {
-        body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), angle);
+        const midY = (c.yStart + c.yEnd) * 0.5 - thick;
+        body.position.set(
+          (c.minX + c.maxX) * 0.5,
+          midY,
+          (c.minZ + c.maxZ) * 0.5
+        );
+        if (c.axis === 'z') {
+          body.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -angle);
+        } else {
+          body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), angle);
+        }
+        world.addBody(body);
+        worldBodies.push(body);
       }
-      world.addBody(body);
     }
   }
+
+  rebuildWorldColliders(colliders);
 
   const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.38, metalness: 0.55 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xc9d2dc, roughness: 0.28, metalness: 0.65 });
@@ -318,6 +328,7 @@ export function createRagdollSystem(scene, colliders) {
   return {
     spawn,
     step,
+    rebuildWorldColliders,
     get hasActive() {
       return instances.length > 0;
     },

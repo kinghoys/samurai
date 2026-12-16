@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildWorld } from './world.js';
+import { buildSamuraiMap } from './samuraiMap.js';
 import { createCharacter } from './character.js';
 import {
   FIXED_DT,
@@ -64,9 +65,15 @@ const sunOffset = new THREE.Vector3(18, 28, 14);
 scene.add(sun);
 scene.add(sun.target);
 
-// Build arena & runner
+// Build arenas & runner
 const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-const { colliders, beacons, targets } = buildWorld(scene, maxAniso);
+const greyboxMap = buildWorld(scene, maxAniso);
+const samuraiMap = buildSamuraiMap(scene, maxAniso);
+const colliders = [...greyboxMap.colliders];
+const beacons = [...greyboxMap.beacons];
+const targets = [...greyboxMap.targets];
+const GREYBOX_SPAWN = { x: -14, y: 0, z: 16, yaw: Math.PI * 0.5 };
+let activeMapId = 'samurai';
 const character = createCharacter();
 scene.add(character.root);
 const fpView = createFirstPersonViewmodel(camera);
@@ -151,6 +158,7 @@ const elMultiHpText = document.querySelector('#multi-hp-text');
 const elMultiHpFill = document.querySelector('#multi-hp-fill');
 const elMultiRoster = document.querySelector('#multi-roster');
 const elCrosshair = document.querySelector('#crosshair');
+const elBowVignette = document.querySelector('#bow-focus-vignette');
 const btnTilt = document.querySelector('#btn-tilt');
 const btnSound = document.querySelector('#btn-sound');
 const btnSettings = document.querySelector('#btn-settings');
@@ -166,11 +174,19 @@ const elHomeBestTime = document.querySelector('#home-best-time');
 const btnHomePlay = document.querySelector('#btn-home-play');
 const btnHomeSettings = document.querySelector('#btn-home-settings');
 const elHomeWeaponPicks = document.querySelector('#home-weapon-picks');
+const elHomeMapPicks = document.querySelector('#home-map-picks');
 const elHomeViewPicks = document.querySelector('#home-view-picks');
 const inputHomeName = document.querySelector('#home-name');
-const inputHomeRoom = document.querySelector('#home-room');
 const btnHomeHost = document.querySelector('#btn-home-host');
 const btnHomeJoin = document.querySelector('#btn-home-join');
+
+const elJoinModal = document.querySelector('#join-modal');
+const inputJoinCode = document.querySelector('#input-join-code');
+const inputJoinName = document.querySelector('#input-join-name');
+const elJoinError = document.querySelector('#join-error');
+const btnJoinClose = document.querySelector('#btn-join-close');
+const btnJoinCancel = document.querySelector('#btn-join-cancel');
+const btnJoinConfirm = document.querySelector('#btn-join-confirm');
 
 const elSettingsModal = document.querySelector('#settings-modal');
 const btnSettingsClose = document.querySelector('#btn-settings-close');
@@ -206,7 +222,7 @@ function formatTime(sec) {
 }
 
 // Game & camera state
-const DEFAULT_SPAWN = { x: -14, y: 0, z: 16, yaw: Math.PI * 0.5 };
+let DEFAULT_SPAWN = { ...samuraiMap.spawn };
 let currentCheckpoint = { ...DEFAULT_SPAWN };
 let player = createPlayerState(DEFAULT_SPAWN);
 let collectedCount = 0;
@@ -218,6 +234,7 @@ let tiltEnabled = true;
 let fpMode = false;
 let inHomeScreen = true;
 let settingsOpen = false;
+let joinModalOpen = false;
 let homeOrbitYaw = -0.58;
 let koTimer = 0;
 let localRagdollHandle = null;
@@ -226,6 +243,33 @@ let fpPitch = -0.05;
 let fpRoll = 0;
 let fpEyeHeight = 1.56;
 let fpBobPhase = 0;
+let hangCamBlend = 0;
+let hangCamNx = 0;
+let hangCamNz = 1;
+let wasHangingCam = false;
+let bowZoomBlend = 0;
+
+function resolveFpWallClearance(pos, pad = 0.24) {
+  for (const c of colliders) {
+    if (c.type !== 'box') continue;
+    if (pos.y < c.minY + 0.04 || pos.y > c.maxY + 0.08) continue;
+    const minX = c.minX - pad;
+    const maxX = c.maxX + pad;
+    const minZ = c.minZ - pad;
+    const maxZ = c.maxZ + pad;
+    if (pos.x > minX && pos.x < maxX && pos.z > minZ && pos.z < maxZ) {
+      const dxMin = pos.x - minX;
+      const dxMax = maxX - pos.x;
+      const dzMin = pos.z - minZ;
+      const dzMax = maxZ - pos.z;
+      const m = Math.min(dxMin, dxMax, dzMin, dzMax);
+      if (m === dxMin) pos.x = minX;
+      else if (m === dxMax) pos.x = maxX;
+      else if (m === dzMin) pos.z = minZ;
+      else pos.z = maxZ;
+    }
+  }
+}
 
 // Persistent User Settings
 const SETTINGS_KEY = 'greybox_settings_v1';
@@ -234,6 +278,7 @@ const DEFAULT_SETTINGS = {
   fov: 78,
   invertY: false,
   defaultView: '3rd',
+  map: 'samurai',
   tiltShift: true,
   shadows: true,
   quality: 'high', // 'high' | 'medium' | 'fast'
@@ -263,7 +308,7 @@ const camState = {
   shakeTime: 0,
 };
 
-function resetCourse() {
+function resetCourse(silent = false) {
   koTimer = 0;
   localRagdollHandle = null;
   elKoBanner?.classList.add('hidden');
@@ -276,7 +321,7 @@ function resetCourse() {
   elapsedTime = 0;
   runStarted = false;
   runFinished = false;
-  elBeaconCount.textContent = `0 / ${beacons.length}`;
+  elBeaconCount.textContent = beacons.length > 0 ? `0 / ${beacons.length}` : 'SANDBOX';
   elTimer.textContent = formatTime(0);
   elVictory.classList.add('hidden');
 
@@ -294,7 +339,40 @@ function resetCourse() {
     fpPitch = -0.05;
     fpRoll = 0;
   }
-  showToast('Course Reset — Tag all 6 beacons!');
+  if (!silent) {
+    showToast(beacons.length > 0 ? 'Course Reset — Tag all 6 beacons!' : 'Returned to Spawn — Samurai Plane');
+  }
+}
+
+function setActiveMap(nextMapId, silent = false) {
+  activeMapId = nextMapId === 'greybox' ? 'greybox' : 'samurai';
+  const isGreybox = activeMapId === 'greybox';
+  const mapData = isGreybox ? greyboxMap : samuraiMap;
+
+  greyboxMap.worldGroup.visible = isGreybox;
+  samuraiMap.mapGroup.visible = !isGreybox;
+  grassSystem.setEnabled(isGreybox);
+  enemySystem.setEnabled(isGreybox);
+
+  colliders.length = 0;
+  colliders.push(...mapData.colliders);
+  beacons.length = 0;
+  beacons.push(...mapData.beacons);
+  targets.length = 0;
+  targets.push(...mapData.targets);
+  ragdollSystem.rebuildWorldColliders(colliders);
+
+  const bgHex = isGreybox ? 0x3b5e73 : samuraiMap.skyHex;
+  scene.background.setHex(bgHex);
+  scene.fog.color.setHex(bgHex);
+
+  DEFAULT_SPAWN = isGreybox ? { ...GREYBOX_SPAWN } : { ...samuraiMap.spawn };
+  settings.map = activeMapId;
+  saveSettings();
+  resetCourse(true);
+  if (!silent) {
+    showToast(isGreybox ? 'Switched to Greybox Course' : 'Switched to Samurai Plane (New Map)');
+  }
 }
 
 function respawnAtCheckpoint() {
@@ -319,8 +397,12 @@ let rmbDown = false;
 let lastMouseX = 0;
 
 window.addEventListener('keydown', (e) => {
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   if (e.code === 'Escape' && !e.repeat) {
+    if (joinModalOpen) {
+      closeJoinModal();
+      return;
+    }
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     if (settingsOpen) {
       closeSettings();
     } else if (inHomeScreen) {
@@ -330,7 +412,8 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (inHomeScreen || settingsOpen || koTimer > 0) return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (inHomeScreen || settingsOpen || joinModalOpen || koTimer > 0) return;
   sound.unlock();
   if (e.code === 'Space' && !e.repeat) {
     jumpQueuedPress = true;
@@ -575,7 +658,7 @@ function requestPointerLockSafe() {
 }
 
 canvas.addEventListener('mousedown', (e) => {
-  if (inHomeScreen || settingsOpen || koTimer > 0) return;
+  if (inHomeScreen || settingsOpen || joinModalOpen || koTimer > 0) return;
   sound.unlock();
   if (e.button === 0) {
     if (fpMode && document.pointerLockElement !== canvas) {
@@ -621,8 +704,9 @@ window.addEventListener('blur', () => {
   if (bowState.drawing) cancelBowDraw(true);
 });
 window.addEventListener('mousemove', (e) => {
-  if (inHomeScreen || settingsOpen || koTimer > 0) return;
-  const sens = settings.sensitivity || 1.0;
+  if (inHomeScreen || settingsOpen || joinModalOpen || koTimer > 0) return;
+  const baseSens = settings.sensitivity || 1.0;
+  const sens = baseSens * (1 - bowZoomBlend * 0.42);
   const ySign = settings.invertY ? -1 : 1;
   if (fpMode) {
     if (document.pointerLockElement === canvas) {
@@ -977,9 +1061,11 @@ function applySettings() {
 function syncHomeUI() {
   elHomeBestTime.textContent = bestTime > 0 ? `BEST: ${formatTime(bestTime)}` : 'BEST: --:--.-';
   inputHomeName.value = multiplayer.getPublicState().localName;
-  inputHomeRoom.value = inputRoom.value || initialRoom;
   elHomeWeaponPicks?.querySelectorAll('[data-weapon]').forEach((b) => {
     b.classList.toggle('active', b.dataset.weapon === currentWeapon.id);
+  });
+  elHomeMapPicks?.querySelectorAll('[data-map]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.map === activeMapId);
   });
   elHomeViewPicks?.querySelectorAll('[data-view]').forEach((b) => {
     b.classList.toggle('active', b.dataset.view === settings.defaultView);
@@ -1008,7 +1094,11 @@ function enterGame() {
   elHud.classList.remove('hud-hidden');
   toggleFirstPerson(settings.defaultView === '1st');
   if (!multiplayer.isActive) {
-    showToast('Run & jump onto the orange blocks — tag all 6 beacons!');
+    showToast(
+      activeMapId === 'samurai'
+        ? 'Samurai Shrine Arena loaded — explore & duel!'
+        : 'Run & jump onto the orange blocks — tag all 6 beacons!'
+    );
   }
 }
 
@@ -1053,6 +1143,12 @@ elHomeWeaponPicks?.addEventListener('click', (e) => {
   selectWeapon(btn.dataset.weapon);
   syncHomeUI();
 });
+elHomeMapPicks?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-map]');
+  if (!btn) return;
+  setActiveMap(btn.dataset.map);
+  syncHomeUI();
+});
 elHomeViewPicks?.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-view]');
   if (!btn) return;
@@ -1061,24 +1157,76 @@ elHomeViewPicks?.addEventListener('click', (e) => {
   syncHomeUI();
 });
 
+function extractRoomCode(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    if (s.includes('room=')) {
+      const u = new URL(s.startsWith('http') ? s : `https://x/${s.replace(/^\?/, '?')}`);
+      const q = u.searchParams.get('room');
+      if (q) return q.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+    }
+  } catch {}
+  return s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+}
+
+function openJoinModal() {
+  joinModalOpen = true;
+  elJoinError?.classList.add('hidden');
+  inputJoinName.value = inputHomeName.value || multiplayer.getPublicState().localName;
+  inputJoinCode.value = urlParams.has('room') ? initialRoom : '';
+  elJoinModal.classList.remove('hidden');
+  setTimeout(() => inputJoinCode?.focus(), 30);
+}
+
+function closeJoinModal() {
+  joinModalOpen = false;
+  elJoinError?.classList.add('hidden');
+  elJoinModal.classList.add('hidden');
+}
+
+function submitJoinModal() {
+  const code = extractRoomCode(inputJoinCode.value);
+  if (!code) {
+    elJoinError.textContent = 'Please enter a room code or paste your friend\'s invite link.';
+    elJoinError.classList.remove('hidden');
+    inputJoinCode.focus();
+    return;
+  }
+  const name = (inputJoinName.value || inputHomeName.value || inputName.value || '').trim();
+  if (name) {
+    inputHomeName.value = name;
+    inputName.value = name;
+  }
+  inputRoom.value = code;
+  closeJoinModal();
+  enterGame();
+  elMultiPanel.classList.remove('hidden');
+  multiplayer.connect(code, inputName.value, 'guest');
+}
+
 btnHomeHost.addEventListener('click', () => {
   const code = generateRoomCode(5);
   inputHomeName.value = inputHomeName.value || multiplayer.getPublicState().localName;
   inputName.value = inputHomeName.value;
-  inputHomeRoom.value = code;
   inputRoom.value = code;
   enterGame();
   elMultiPanel.classList.remove('hidden');
   multiplayer.connect(code, inputName.value);
 });
 
-btnHomeJoin.addEventListener('click', () => {
-  const code = (inputHomeRoom.value || initialRoom).toUpperCase().replace(/[^A-Z0-9]/g, '') || initialRoom;
-  inputName.value = inputHomeName.value || inputName.value;
-  inputRoom.value = code;
-  enterGame();
-  elMultiPanel.classList.remove('hidden');
-  multiplayer.connect(code, inputName.value);
+btnHomeJoin.addEventListener('click', openJoinModal);
+btnJoinClose.addEventListener('click', closeJoinModal);
+btnJoinCancel.addEventListener('click', closeJoinModal);
+btnJoinConfirm.addEventListener('click', submitJoinModal);
+inputJoinCode.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') submitJoinModal();
+});
+inputJoinName.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') submitJoinModal();
+});
+elJoinModal.addEventListener('click', (e) => {
+  if (e.target === elJoinModal) closeJoinModal();
 });
 
 // Settings Controls live handlers
@@ -1125,6 +1273,7 @@ btnSetHints.addEventListener('click', () => {
   applySettings();
 });
 
+setActiveMap(settings.map || 'samurai', true);
 applySettings();
 
 if (urlParams.has('room')) {
@@ -1146,8 +1295,8 @@ function toggleSound() {
 
 btnTilt.addEventListener('click', toggleTiltShift);
 btnSound.addEventListener('click', toggleSound);
-btnReset.addEventListener('click', resetCourse);
-btnPlayAgain.addEventListener('click', resetCourse);
+btnReset.addEventListener('click', () => resetCourse(false));
+btnPlayAgain.addEventListener('click', () => resetCourse(false));
 
 window.addEventListener('resize', () => {
   const w = window.innerWidth;
@@ -1681,20 +1830,33 @@ renderer.setAnimationLoop(() => {
     wallSplatToastTimer = Math.max(0, wallSplatToastTimer - realDt);
   }
 
-  // Subtle camera FOV punch during dash/wallrun OR draw-zoom when pulling the Mythical Bow
+  // Smooth Bow Draw Zoom + Optical Clarity Focus (sharpening Tilt-Shift & narrowing FOV)
+  const targetBowZoom =
+    currentWeapon.isRanged && bowState.drawing && !inHomeScreen && koTimer <= 0
+      ? THREE.MathUtils.clamp(bowState.charge * 1.15, 0.15, 1)
+      : currentWeapon.isRanged && bowState.releaseTimer > 0.18
+        ? bowZoomBlend * 0.85
+        : 0;
+  bowZoomBlend += (targetBowZoom - bowZoomBlend) * (1 - Math.exp(-(targetBowZoom > bowZoomBlend ? 14 : 11) * realDt));
+  pipeline.setFocusClarity(bowZoomBlend);
+  if (elBowVignette) {
+    elBowVignette.style.opacity = bowZoomBlend > 0.02 ? (bowZoomBlend * 0.92).toFixed(3) : '0';
+    elBowVignette.classList.toggle('full-charge', bowState.drawing && bowState.charge >= 0.85);
+  }
+
+  // Camera FOV zoom when pulling the Mythical Bow (or dash/wallrun widen)
   const baseFpFov = settings.fov || 78;
-  const bowZoom = currentWeapon.isRanged && bowState.drawing ? bowState.charge * 10 : 0;
   const targetFov = fpMode && !inHomeScreen
     ? isDashing || isDashSlashing
       ? baseFpFov + 10
       : isWallRunning
         ? baseFpFov + 5
-        : baseFpFov - bowZoom
+        : baseFpFov - bowZoomBlend * 30
     : isDashing || isDashSlashing
       ? 39.5
       : isWallRunning
         ? 38.0
-        : 36 - bowZoom * 0.28;
+        : 36 - bowZoomBlend * 13;
   if (Math.abs(camera.fov - targetFov) > 0.02) {
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-14 * realDt));
     camera.updateProjectionMatrix();
@@ -1893,6 +2055,26 @@ renderer.setAnimationLoop(() => {
     );
     camera.lookAt(camState.focus);
   } else if (fpMode) {
+    const isHangingNow = player.mode === 'hang' || player.mode === 'climb';
+    if (player.hang) {
+      hangCamNx = player.hang.nx;
+      hangCamNz = player.hang.nz;
+    } else if (player.climb && typeof player.climb.nx === 'number') {
+      hangCamNx = player.climb.nx;
+      hangCamNz = player.climb.nz;
+    }
+    if (isHangingNow && !wasHangingCam) {
+      // Orient slightly over-the-shoulder facing the ledge so the player sees the ninja + top rim clearly
+      fpYaw = Math.atan2(hangCamNx, hangCamNz) + 0.24;
+      fpPitch = -0.22;
+    } else if (!isHangingNow && wasHangingCam) {
+      // Level pitch & center view cleanly onto roof/drop upon exiting hang/climb
+      fpYaw = Math.atan2(hangCamNx, hangCamNz);
+      fpPitch = -0.05;
+    }
+    wasHangingCam = isHangingNow;
+    hangCamBlend += ((isHangingNow ? 1 : 0) - hangCamBlend) * (1 - Math.exp(-(isHangingNow ? 12 : 14) * realDt));
+
     const targetEye =
       player.mode === 'hang'
         ? 1.50
@@ -1922,19 +2104,74 @@ renderer.setAnimationLoop(() => {
       shakeYaw = Math.cos(camState.shakeTime * 2.3) * 0.024 * shake;
     }
 
-    camera.position.set(rx, ry + fpEyeHeight + bobOffset, rz);
-    camera.rotation.set(fpPitch + shakePitch, fpYaw + shakeYaw, fpRoll, 'YXZ');
+    const eyePos = new THREE.Vector3(rx, ry + fpEyeHeight + bobOffset, rz);
+    resolveFpWallClearance(eyePos, 0.24);
+
+    if (hangCamBlend > 0.015) {
+      // Smoothly pull back into an over-the-shoulder parkour hang POV showing the ninja & ledge
+      const showHangBody = hangCamBlend > 0.14;
+      character.root.visible = showHangBody;
+      fpView.setVisible(!showHangBody);
+      elCrosshair.classList.toggle('hidden', showHangBody);
+
+      const backDist = 2.75;
+      const tanX = hangCamNz;
+      const tanZ = -hangCamNx;
+      const hangPos = new THREE.Vector3(
+        rx + Math.sin(fpYaw) * backDist + tanX * 0.42,
+        ry + 2.02 - Math.sin(fpPitch) * 0.95,
+        rz + Math.cos(fpYaw) * backDist + tanZ * 0.42
+      );
+      // Guarantee stepped-back camera never clips inside the wall face when panning sideways
+      const outDist = (hangPos.x - rx) * hangCamNx + (hangPos.z - rz) * hangCamNz;
+      if (outDist < 1.35) {
+        hangPos.x += hangCamNx * (1.35 - outDist);
+        hangPos.z += hangCamNz * (1.35 - outDist);
+      }
+      resolveFpWallClearance(hangPos, 0.28);
+
+      const finalPos = eyePos.clone().lerp(hangPos, hangCamBlend);
+      camera.position.copy(finalPos);
+
+      const lookAnchor = new THREE.Vector3(
+        rx - hangCamNx * 0.45 - Math.sin(fpYaw) * 0.85,
+        ry + 1.48 + Math.sin(fpPitch) * 1.25,
+        rz - hangCamNz * 0.45 - Math.cos(fpYaw) * 0.85
+      );
+      camera.lookAt(lookAnchor);
+    } else {
+      hangCamBlend = 0;
+      character.root.visible = false;
+      fpView.setVisible(true);
+      elCrosshair.classList.remove('hidden');
+      camera.position.copy(eyePos);
+      camera.rotation.set(fpPitch + shakePitch, fpYaw + shakeYaw, fpRoll, 'YXZ');
+    }
   } else {
-    const targetFocusX = rx + player.vx * 0.14;
-    const targetFocusY = ry + 1.15;
-    const targetFocusZ = rz + player.vz * 0.14;
+    hangCamBlend = 0;
+    wasHangingCam = false;
+    const isHanging3rd = player.mode === 'hang' || player.mode === 'climb';
+    if (player.hang) {
+      hangCamNx = player.hang.nx;
+      hangCamNz = player.hang.nz;
+    } else if (player.climb && typeof player.climb.nx === 'number') {
+      hangCamNx = player.climb.nx;
+      hangCamNz = player.climb.nz;
+    }
+    const wallPush = isHanging3rd ? 0.75 : 0;
+    const bowAimLead = bowZoomBlend * 2.1;
+    const targetFocusX = rx + player.vx * 0.14 + hangCamNx * wallPush + Math.sin(player.yaw) * bowAimLead;
+    const targetFocusY = ry + (isHanging3rd ? 1.45 : 1.15) + bowZoomBlend * 0.28;
+    const targetFocusZ = rz + player.vz * 0.14 + hangCamNz * wallPush + Math.cos(player.yaw) * bowAimLead;
     const followBlend = 1 - Math.exp(-8.5 * realDt);
     camState.focus.x += (targetFocusX - camState.focus.x) * followBlend;
     camState.focus.y += (targetFocusY - camState.focus.y) * followBlend;
     camState.focus.z += (targetFocusZ - camState.focus.z) * followBlend;
 
-    const horizDist = Math.cos(camState.pitch) * camState.distance;
-    const vertDist = Math.sin(camState.pitch) * camState.distance;
+    const effDistance = Math.max(10.5, camState.distance - bowZoomBlend * 5.2);
+    const effPitch = camState.pitch - bowZoomBlend * 0.11;
+    const horizDist = Math.cos(effPitch) * effDistance;
+    const vertDist = Math.sin(effPitch) * effDistance;
     let camX = camState.focus.x + Math.sin(camState.yaw) * horizDist;
     let camY = camState.focus.y + vertDist;
     let camZ = camState.focus.z + Math.cos(camState.yaw) * horizDist;
