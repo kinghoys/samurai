@@ -230,6 +230,10 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
   let connected = false;
   let role = 'offline'; // 'host' | 'guest' | 'offline'
   let roomCode = 'ARENA1';
+  let roomTitle = '';
+  let roomIsPublic = true;
+  let roomMaxPlayers = 6;
+  let localHostToken = '';
   let transportLabel = 'WebRTC P2P';
 
   let localId = '';
@@ -260,6 +264,8 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
 
   let sendAccum = 0;
   let pingAccum = 0;
+  let directoryBeatAccum = 0;
+  let lastPublishedKey = '';
 
   function notifyChange() {
     callbacks.onChange?.(getPublicState());
@@ -551,6 +557,9 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         localId = msg.id;
         localColor = msg.meta?.color || localColor;
         connected = true;
+        if (msg.map) {
+          callbacks.onRoomMap?.(msg.map);
+        }
         for (const entry of msg.peers || []) {
           createRemotePeer(entry.id, entry.meta, entry.state);
         }
@@ -616,6 +625,19 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
           } else if (msg.event.kind === 'dash') {
             vfx.spawnRing(p.x, p.y + 0.15, p.z, { color: 0x52ebff, startScale: 0.35, endScale: 2.4, life: 0.24 });
             vfx.spawnAfterimage(p.x, p.y, p.z, p.yaw, 0x52ebff);
+            vfx.swirlBlossoms(p.x, p.y + 0.8, p.z, 1.15);
+          } else if (msg.event.kind === 'sound-ripple') {
+            vfx.spawnSoundRipple(
+              msg.event.x ?? p.x,
+              msg.event.y ?? p.y + 0.06,
+              msg.event.z ?? p.z,
+              {
+                radius: msg.event.radius || 5.0,
+                color: msg.event.color || 0xe8f6ff,
+                opacity: msg.event.opacity ?? 0.72,
+                life: msg.event.life ?? 0.56,
+              }
+            );
           } else if (msg.event.kind === 'jump') {
             p.char.triggerJumpStretch();
           } else if (msg.event.kind === 'land') {
@@ -633,16 +655,24 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
       }
 
       case 'fire-arrow': {
-        if (effectiveSender === localId) break;
+        if (effectiveSender === localId && !msg.reflected) break;
         const shooter = peers.get(effectiveSender);
         if (role === 'host' && senderIdFromHost) {
           relayFromHost(effectiveSender, { ...msg, shooterId: effectiveSender });
         }
+        if (!msg.reflected && shooter) {
+          vfx.spawnSoundRipple(msg.x ?? shooter.x, Math.max(0.06, (msg.y ?? shooter.y) - 0.9), msg.z ?? shooter.z, {
+            radius: msg.isNova ? 6.2 : 4.2,
+            color: msg.isNova ? 0xffe066 : 0x45e8ff,
+            opacity: 0.72,
+            life: 0.55,
+          });
+        }
         const shooterRtt = shooter?.rttMs || Number(msg.rtt) || 40;
         callbacks.onRemoteArrow?.({
           ...msg,
-          shooterId: effectiveSender,
-          isAuthoritative: role === 'host',
+          shooterId: msg.shooterId || effectiveSender,
+          isAuthoritative: role === 'host' && !msg.reflected,
           rewindMs: shooterRtt * 0.5,
         });
         break;
@@ -809,6 +839,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
       localColor = NINJA_COLORS[0];
       localHp = 100;
       nextSlot = 1;
+      publishRoomNow();
       callbacks.onStatus?.(`Hosting Room ${roomCode} — share link with a friend!`);
       notifyChange();
     });
@@ -873,6 +904,8 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
           type: 'welcome',
           id: conn.peer,
           room: roomCode,
+          roomName: roomTitle || `${localName}'s Arena`,
+          map: callbacks.getLocalMap?.() || 'samurai',
           meta,
           peers: existingPeers,
         });
@@ -884,6 +917,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         });
 
         callbacks.onStatus?.(`${meta.name} joined your room!`);
+        publishRoomNow();
         notifyChange();
       });
 
@@ -895,6 +929,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         if (leaving) {
           callbacks.onStatus?.(`${leaving.meta.name} left the room`);
           removeRemotePeer(conn.peer);
+          publishRoomNow();
         }
         relayFromHost(conn.peer, { type: 'peer-leave', id: conn.peer });
       });
@@ -1003,11 +1038,42 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     });
   }
 
-  function connect(targetRoom = roomCode, playerName = localName, forceMode = 'auto') {
+  function buildRoomListing() {
+    return {
+      code: roomCode,
+      hostId: localHostToken,
+      roomName: roomTitle || `${localName}'s Arena`,
+      hostName: localName,
+      map: callbacks.getLocalMap?.() || 'samurai',
+      players: peers.size + 1,
+      maxPlayers: roomMaxPlayers,
+      transport: transportLabel,
+    };
+  }
+
+  function publishRoomNow() {
+    if (!active || !connected || role !== 'host' || !roomIsPublic) return;
+    lastPublishedKey = `${roomCode}|${localName}|${callbacks.getLocalMap?.()}|${peers.size + 1}|${roomTitle}`;
+    callbacks.roomDirectory?.publishRoom?.(buildRoomListing());
+  }
+
+  function unregisterRoomNow(useBeacon = false) {
+    if (role !== 'host' || !roomCode || !localHostToken) return;
+    callbacks.roomDirectory?.removeRoom?.(roomCode, localHostToken, useBeacon);
+  }
+
+  function connect(targetRoom = roomCode, playerName = localName, forceMode = 'auto', options = {}) {
+    unregisterRoomNow(false);
     teardownNetwork();
     active = true;
     roomCode = sanitizeRoom(targetRoom);
     localName = sanitizeName(playerName, localName);
+    roomTitle = String(options.roomName || `${localName}'s Arena`).replace(/[<>]/g, '').trim().slice(0, 32);
+    roomIsPublic = options.isPublic !== false;
+    roomMaxPlayers = Math.max(2, Math.min(16, Number(options.maxPlayers) || 6));
+    localHostToken = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    directoryBeatAccum = 0;
+    lastPublishedKey = '';
     localStorage.setItem('greybox_ninja_name', localName);
     localHp = 100;
     localInvuln = 0;
@@ -1030,7 +1096,9 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
   }
 
   function disconnect() {
+    unregisterRoomNow(false);
     active = false;
+    localHostToken = '';
     teardownNetwork();
     try {
       const u = new URL(window.location.href);
@@ -1097,6 +1165,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         defenderId: localId,
         defenderName: localName,
         perfect: true,
+        arrowDeflect: !!msg.arrowDeflect,
       };
       sendPacket(clash);
       callbacks.onParryClash?.(clash);
@@ -1252,13 +1321,16 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     y,
     z,
     aimX,
+    aimY = 0,
     aimZ,
+    speed = 48,
     hitRadius = 1.15,
     knockback = 11,
     damage = 2,
     isHeavy = false,
     shooterId = localId,
     rewindMs = 0,
+    reflected = false,
   }) {
     if (!active || !connected || role !== 'host') return { hits: [], parried: false };
     const now = performance.now();
@@ -1266,6 +1338,46 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     const shooter = shooterId === localId ? { meta: { name: localName, color: localColor } } : peers.get(shooterId);
     const shooterName = shooter?.meta?.name || 'Archer';
     const shooterColor = shooter?.meta?.color || '#38e8ff';
+
+    const spawnReflectedArrow = (defenderPos, defenderId) => {
+      const targetPos = shooterId === localId ? callbacks.getLocalSnapshot?.() : peers.get(shooterId);
+      let rdx = -(aimX || 0);
+      let rdy = -(aimY || 0) * 0.5;
+      let rdz = -(aimZ || 1);
+      if (targetPos) {
+        rdx = targetPos.x - defenderPos.x;
+        rdy = (targetPos.y + 1.05) - (defenderPos.y + 1.1);
+        rdz = targetPos.z - defenderPos.z;
+      }
+      const rlen = Math.hypot(rdx, rdy, rdz) || 1;
+      const sx = defenderPos.x + (rdx / rlen) * 0.9;
+      const sy = defenderPos.y + 1.12;
+      const sz = defenderPos.z + (rdz / rlen) * 0.9;
+      const reflectPayload = {
+        type: 'fire-arrow',
+        id: defenderId,
+        shooterId: defenderId,
+        x: sx,
+        y: sy,
+        z: sz,
+        dirX: rdx / rlen,
+        dirY: rdy / rlen,
+        dirZ: rdz / rlen,
+        speed: Math.min(76, Math.max(48, speed * 1.38)),
+        damage: Math.max(2, damage + 1),
+        knockback: knockback * 1.18,
+        color: 0xffe066,
+        accentColor: 0xffffff,
+        isNova: true,
+        reflected: true,
+      };
+      sendPacket(reflectPayload);
+      callbacks.onRemoteArrow?.({
+        ...reflectPayload,
+        isAuthoritative: true,
+        rewindMs: 0,
+      });
+    };
 
     const sendHitConfirmation = (hx, hy, hz) => {
       const conf = {
@@ -1305,8 +1417,13 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
             knockbackZ: (dz / dist) * knockback,
             stealthStrike: false,
             isHeavy,
+            arrowDeflect: !reflected,
           });
-          if (!parried) sendHitConfirmation(rewoundSelf.x, rewoundSelf.y + 1.0, rewoundSelf.z);
+          if (parried && !reflected) {
+            spawnReflectedArrow(rewoundSelf, localId);
+          } else if (!parried) {
+            sendHitConfirmation(rewoundSelf.x, rewoundSelf.y + 1.0, rewoundSelf.z);
+          }
           return {
             hits: parried ? [] : [{ x: rewoundSelf.x, y: rewoundSelf.y + 1.0, z: rewoundSelf.z, finisher: isHeavy }],
             parried,
@@ -1335,9 +1452,13 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
           defenderId: p.id,
           defenderName: p.meta.name,
           perfect: true,
+          arrowDeflect: !reflected,
         };
         sendPacket(clash);
         callbacks.onParryClash?.(clash);
+        if (!reflected) {
+          spawnReflectedArrow(rewound, p.id);
+        }
         return { hits: [], parried: true };
       }
 
@@ -1556,6 +1677,16 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
       });
     }
 
+    // 4s Server Directory heartbeat + instant publish on count/map/name changes while Hosting
+    if (role === 'host' && roomIsPublic) {
+      directoryBeatAccum += realDt;
+      const curKey = `${roomCode}|${localName}|${callbacks.getLocalMap?.()}|${peers.size + 1}|${roomTitle}`;
+      if (directoryBeatAccum >= 4.0 || curKey !== lastPublishedKey) {
+        directoryBeatAccum = 0;
+        publishRoomNow();
+      }
+    }
+
     // 0.5 Hz RTT ping measurement
     pingAccum += realDt;
     if (pingAccum >= 2.0) {
@@ -1617,6 +1748,8 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
   return {
     connect,
     disconnect,
+    unregisterRoomNow,
+    publishRoomNow,
     setLocalName,
     sendSwing,
     sendEvent,

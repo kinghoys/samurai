@@ -30,6 +30,7 @@ export function createArrowSystem(scene) {
     shooterId = null,
     rewindMs = 0,
     ignoreLocalWorld = false,
+    reflected = false,
   }) {
     const group = new THREE.Group();
     const shaftMat = new THREE.MeshBasicMaterial({ color: accentColor });
@@ -76,6 +77,7 @@ export function createArrowSystem(scene) {
       shooterId,
       rewindMs,
       ignoreLocalWorld,
+      reflected,
       life: 2.2,
       stuck: false,
     });
@@ -166,18 +168,22 @@ export function createArrowSystem(scene) {
       // 3. Check Multiplayer remote players (Host-Authoritative Lag-Compensated Rewind when active!)
       if (multiplayer && !a.cosmeticPvp) {
         if (a.authoritativePvp && multiplayer.resolveLagCompensatedArrow) {
+          const curSpeed = Math.hypot(a.vx, a.vy, a.vz) || 1;
           const pvpRes = multiplayer.resolveLagCompensatedArrow({
             x: a.x,
             y: a.y,
             z: a.z,
             aimX,
+            aimY: a.vy / curSpeed,
             aimZ,
+            speed: curSpeed,
             hitRadius: 1.15,
             knockback: a.knockback,
             damage: a.damage,
             isHeavy: a.isNova,
             shooterId: a.shooterId,
             rewindMs: a.rewindMs,
+            reflected: !!a.reflected,
           });
           if (pvpRes?.hits?.length > 0 || pvpRes?.parried) {
             if (pvpRes.hits?.length > 0) onEnemyHit?.(pvpRes.hits, a);

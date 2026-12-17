@@ -1,15 +1,18 @@
 import { defineConfig } from 'vite';
 import { attachMultiplayerRelay } from './server/relay.js';
+import { handleRoomsHttp } from './server/roomRegistry.js';
 
 function multiplayerRelayPlugin() {
   return {
     name: 'greybox-multiplayer-relay',
     configureServer(server) {
+      server.middlewares.use('/api/rooms', handleRoomsHttp);
       if (server.httpServer) {
         attachMultiplayerRelay(server.httpServer, { path: '/ws' });
       }
     },
     configurePreviewServer(server) {
+      server.middlewares.use('/api/rooms', handleRoomsHttp);
       if (server.httpServer) {
         attachMultiplayerRelay(server.httpServer, { path: '/ws' });
       }

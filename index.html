@@ -39,6 +39,7 @@
           <div class="hud-actions">
             <button id="btn-multi" class="btn" title="Multiplayer Mode (P)">Multi: OFF [P]</button>
             <button id="btn-view" class="btn active" title="Toggle 1st / 3rd Person View (V)">View: 3RD [V]</button>
+            <button id="btn-ink" class="btn active" title="Toggle Sumi-e Living Ink Style (K)">Ink: ON [K]</button>
             <button id="btn-tilt" class="btn active" title="Toggle Tilt-Shift Blur (T)">Tilt-Shift: ON</button>
             <button id="btn-sound" class="btn active" title="Toggle Sound (M)">Sound: ON</button>
             <button id="btn-settings" class="btn" title="Open Settings">Settings</button>
@@ -64,6 +65,7 @@
           <div class="multi-btns">
             <button id="btn-multi-join" class="btn primary small-btn">Join Room</button>
             <button id="btn-multi-host" class="btn small-btn">New Room</button>
+            <button id="btn-multi-servers" class="btn cyan-btn small-btn">Servers</button>
             <button id="btn-multi-copy" class="btn small-btn">Copy Link</button>
             <button id="btn-multi-leave" class="btn small-btn danger-btn">Leave</button>
           </div>
@@ -144,12 +146,17 @@
             <div class="home-multi-box">
               <div class="home-multi-head">
                 <span class="home-label">ONLINE MULTIPLAYER (FREE P2P)</span>
-                <span class="home-multi-note">Cross-state room codes</span>
+                <span id="home-live-badge" class="home-multi-note">Cross-state room codes</span>
               </div>
               <div class="home-multi-row">
                 <input id="home-name" class="multi-input" type="text" maxlength="16" placeholder="Your Ninja Name" />
+                <button id="btn-home-servers" class="btn cyan-btn small-btn">Server Rooms</button>
                 <button id="btn-home-host" class="btn primary small-btn">Host Room</button>
-                <button id="btn-home-join" class="btn cyan-btn small-btn">Join Room</button>
+                <button id="btn-home-join" class="btn small-btn">Join Code</button>
+              </div>
+              <div id="home-hosting-bar" class="home-hosting-bar hidden">
+                <span id="home-hosting-text">Hosting Room — Live</span>
+                <button id="btn-home-leave" class="btn danger-btn small-btn">Leave Room</button>
               </div>
             </div>
           </div>
@@ -217,8 +224,61 @@
         </div>
         <div id="join-error" class="join-error hidden">Please enter a valid room code.</div>
         <div class="settings-footer">
-          <button id="btn-join-cancel" class="btn">Cancel</button>
-          <button id="btn-join-confirm" class="btn primary">Join Room</button>
+          <button id="btn-join-browse" class="btn cyan-btn">Browse Server Rooms</button>
+          <div class="footer-right">
+            <button id="btn-join-cancel" class="btn">Cancel</button>
+            <button id="btn-join-confirm" class="btn primary">Join Room</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Server Rooms Page Overlay -->
+    <div id="servers-modal" class="overlay-screen hidden">
+      <div class="servers-card">
+        <div class="settings-head">
+          <div>
+            <div class="settings-kicker">LIVE MULTIPLAYER DIRECTORY</div>
+            <div class="servers-title-row">
+              <h2>SERVER ROOMS</h2>
+              <span id="srv-count-pill" class="srv-count-pill">0 LIVE</span>
+            </div>
+          </div>
+          <div class="servers-head-actions">
+            <button id="btn-srv-refresh" class="btn small-btn">Refresh</button>
+            <button id="btn-srv-close" class="btn small-btn">Close</button>
+          </div>
+        </div>
+
+        <div class="srv-create-box">
+          <div class="srv-section-head">
+            <span class="home-label">CREATE PUBLIC SERVER ROOM</span>
+            <span class="srv-hint">Removed automatically when Host exits</span>
+          </div>
+          <div class="srv-create-grid">
+            <input id="srv-name" class="multi-input" type="text" maxlength="16" placeholder="Ninja Name" />
+            <input id="srv-room-title" class="multi-input" type="text" maxlength="32" placeholder="Room Name (e.g. Shrine Duels)" />
+            <select id="srv-map" class="multi-input srv-select">
+              <option value="samurai">Samurai Shrine</option>
+              <option value="greybox">Greybox Course</option>
+            </select>
+            <button id="btn-srv-create" class="btn primary small-btn">+ Create Room</button>
+          </div>
+        </div>
+
+        <div class="srv-list-head">
+          <span class="home-label">LIVE SERVERS NOW</span>
+          <input id="srv-filter" class="multi-input srv-filter" type="text" maxlength="24" placeholder="Filter by code, host, map..." />
+        </div>
+
+        <div id="srv-list" class="srv-list"></div>
+        <div id="srv-empty" class="srv-empty">
+          No live public server rooms right now. Create one above — friends can join instantly!
+        </div>
+
+        <div class="settings-footer">
+          <span class="srv-hint">Auto-updates live • Closing Host tab deletes room immediately</span>
+          <button id="btn-srv-code" class="btn cyan-btn small-btn">Enter Private Code...</button>
         </div>
       </div>
     </div>
@@ -261,6 +321,11 @@
 
           <div class="settings-section">
             <h3>Graphics &amp; Audio</h3>
+
+            <div class="setting-row toggle-row">
+              <span>Sumi-e Living Ink Style</span>
+              <button id="set-ink" class="btn small-toggle active">ON</button>
+            </div>
 
             <div class="setting-row toggle-row">
               <span>Tilt-Shift Miniature Blur</span>

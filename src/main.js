@@ -18,6 +18,7 @@ import { createEnemySystem } from './enemies.js';
 import { createGrassSystem } from './grass.js';
 import { createFirstPersonViewmodel } from './fpview.js';
 import { createMultiplayerSystem, generateRoomCode } from './multiplayer.js';
+import { createRoomDirectory } from './roomDirectory.js';
 import { createArrowSystem } from './arrows.js';
 import { createRagdollSystem } from './ragdoll.js';
 
@@ -152,6 +153,7 @@ const inputName = document.querySelector('#input-name');
 const inputRoom = document.querySelector('#input-room');
 const btnMultiJoin = document.querySelector('#btn-multi-join');
 const btnMultiHost = document.querySelector('#btn-multi-host');
+const btnMultiServers = document.querySelector('#btn-multi-servers');
 const btnMultiCopy = document.querySelector('#btn-multi-copy');
 const btnMultiLeave = document.querySelector('#btn-multi-leave');
 const elMultiHpText = document.querySelector('#multi-hp-text');
@@ -159,6 +161,7 @@ const elMultiHpFill = document.querySelector('#multi-hp-fill');
 const elMultiRoster = document.querySelector('#multi-roster');
 const elCrosshair = document.querySelector('#crosshair');
 const elBowVignette = document.querySelector('#bow-focus-vignette');
+const btnInk = document.querySelector('#btn-ink');
 const btnTilt = document.querySelector('#btn-tilt');
 const btnSound = document.querySelector('#btn-sound');
 const btnSettings = document.querySelector('#btn-settings');
@@ -177,8 +180,13 @@ const elHomeWeaponPicks = document.querySelector('#home-weapon-picks');
 const elHomeMapPicks = document.querySelector('#home-map-picks');
 const elHomeViewPicks = document.querySelector('#home-view-picks');
 const inputHomeName = document.querySelector('#home-name');
+const btnHomeServers = document.querySelector('#btn-home-servers');
 const btnHomeHost = document.querySelector('#btn-home-host');
 const btnHomeJoin = document.querySelector('#btn-home-join');
+const elHomeLiveBadge = document.querySelector('#home-live-badge');
+const elHomeHostingBar = document.querySelector('#home-hosting-bar');
+const elHomeHostingText = document.querySelector('#home-hosting-text');
+const btnHomeLeave = document.querySelector('#btn-home-leave');
 
 const elJoinModal = document.querySelector('#join-modal');
 const inputJoinCode = document.querySelector('#input-join-code');
@@ -187,6 +195,20 @@ const elJoinError = document.querySelector('#join-error');
 const btnJoinClose = document.querySelector('#btn-join-close');
 const btnJoinCancel = document.querySelector('#btn-join-cancel');
 const btnJoinConfirm = document.querySelector('#btn-join-confirm');
+const btnJoinBrowse = document.querySelector('#btn-join-browse');
+
+const elServersModal = document.querySelector('#servers-modal');
+const elSrvCountPill = document.querySelector('#srv-count-pill');
+const btnSrvRefresh = document.querySelector('#btn-srv-refresh');
+const btnSrvClose = document.querySelector('#btn-srv-close');
+const inputSrvName = document.querySelector('#srv-name');
+const inputSrvRoomTitle = document.querySelector('#srv-room-title');
+const selectSrvMap = document.querySelector('#srv-map');
+const btnSrvCreate = document.querySelector('#btn-srv-create');
+const inputSrvFilter = document.querySelector('#srv-filter');
+const elSrvList = document.querySelector('#srv-list');
+const elSrvEmpty = document.querySelector('#srv-empty');
+const btnSrvCode = document.querySelector('#btn-srv-code');
 
 const elSettingsModal = document.querySelector('#settings-modal');
 const btnSettingsClose = document.querySelector('#btn-settings-close');
@@ -198,6 +220,7 @@ const elSetFov = document.querySelector('#set-fov');
 const elValFov = document.querySelector('#val-fov');
 const btnSetInvertY = document.querySelector('#set-invert-y');
 const btnSetDefaultView = document.querySelector('#set-default-view');
+const btnSetInk = document.querySelector('#set-ink');
 const btnSetTilt = document.querySelector('#set-tilt');
 const btnSetShadows = document.querySelector('#set-shadows');
 const btnSetQuality = document.querySelector('#set-quality');
@@ -235,6 +258,7 @@ let fpMode = false;
 let inHomeScreen = true;
 let settingsOpen = false;
 let joinModalOpen = false;
+let serversOpen = false;
 let homeOrbitYaw = -0.58;
 let koTimer = 0;
 let localRagdollHandle = null;
@@ -279,6 +303,7 @@ const DEFAULT_SETTINGS = {
   invertY: false,
   defaultView: '3rd',
   map: 'samurai',
+  inkStyle: true,
   tiltShift: true,
   shadows: true,
   quality: 'high', // 'high' | 'medium' | 'fast'
@@ -351,7 +376,8 @@ function setActiveMap(nextMapId, silent = false) {
 
   greyboxMap.worldGroup.visible = isGreybox;
   samuraiMap.mapGroup.visible = !isGreybox;
-  grassSystem.setEnabled(isGreybox);
+  grassSystem.setEnabled(true);
+  grassSystem.setActiveMap(activeMapId);
   enemySystem.setEnabled(isGreybox);
 
   colliders.length = 0;
@@ -398,6 +424,10 @@ let lastMouseX = 0;
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !e.repeat) {
+    if (serversOpen) {
+      closeServersModal();
+      return;
+    }
     if (joinModalOpen) {
       closeJoinModal();
       return;
@@ -412,8 +442,8 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-  if (inHomeScreen || settingsOpen || joinModalOpen || koTimer > 0) return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+  if (inHomeScreen || settingsOpen || joinModalOpen || serversOpen || koTimer > 0) return;
   sound.unlock();
   if (e.code === 'Space' && !e.repeat) {
     jumpQueuedPress = true;
@@ -453,6 +483,9 @@ window.addEventListener('keydown', (e) => {
       parryStartMs = performance.now();
       multiplayer.setGuardState(true, parryStartMs);
     }
+  }
+  if (e.code === 'KeyK' && !e.repeat) {
+    toggleInkStyle();
   }
   if (e.code === 'KeyT' && !e.repeat) {
     toggleTiltShift();
@@ -504,8 +537,19 @@ let hitStopTimer = 0;
 let afterimageTimer = 0;
 let wallSplatToastTimer = 0;
 let parryToastTimer = 0;
+let arrowDeflectToastTimer = 0;
+let parryBowTimer = 0;
+let soundRippleNetCooldown = 0;
 let guardHeld = false;
 let parryStartMs = 0;
+
+function emitSoundRipple(x, y, z, { radius = 4.5, color = 0xe8f6ff, opacity = 0.78, life = 0.56, throttleNet = false } = {}) {
+  vfx.spawnSoundRipple(x, y, z, { radius, color, opacity, life });
+  if (multiplayer.isConnected && (!throttleNet || soundRippleNetCooldown <= 0)) {
+    soundRippleNetCooldown = throttleNet ? 0.24 : 0.08;
+    multiplayer.sendEvent('sound-ripple', { x, y, z, radius, color, opacity, life });
+  }
+}
 
 // Hold-LMB Bow Draw / Release / RMB-Cancel State
 const bowState = {
@@ -559,6 +603,11 @@ function releaseBowShot() {
 
   const col = isFull || isDashShot ? currentWeapon.dashTrailColor : currentWeapon.edgeColor;
   vfx.spawnSparks(ox, oy, oz, { count: isFull ? 16 : 7, color: col, speed: 4.5, up: 1.5, life: 0.22 });
+  vfx.swirlBlossoms(ox, oy, oz, isFull ? 1.85 : 0.95);
+  emitSoundRipple(player.x, player.y + 0.06, player.z, {
+    radius: isFull ? 6.4 : 4.2,
+    color: col,
+  });
   if (isFull || isDashShot) {
     vfx.spawnRing(ox, oy, oz, { color: col, startScale: 0.2, endScale: 1.9, life: 0.24 });
   }
@@ -605,6 +654,11 @@ function releaseBowShot() {
 function handleSwingStart(combo) {
   if (!currentWeapon.isRanged) {
     sound.playSwordSwing(combo);
+    vfx.swirlBlossoms(player.x, player.y + 0.9, player.z, combo === 5 ? 2.1 : 1.15);
+    emitSoundRipple(player.x, player.y + 0.06, player.z, {
+      radius: combo === 5 ? 6.6 : 4.5,
+      color: currentWeapon.dashTrailColor,
+    });
   }
   multiplayer.sendSwing(combo === 5);
   const dur = (combo === 3 ? 0.34 : combo === 5 ? 0.28 : 0.26) / currentWeapon.swingSpeedMult;
@@ -658,7 +712,7 @@ function requestPointerLockSafe() {
 }
 
 canvas.addEventListener('mousedown', (e) => {
-  if (inHomeScreen || settingsOpen || joinModalOpen || koTimer > 0) return;
+  if (inHomeScreen || settingsOpen || joinModalOpen || serversOpen || koTimer > 0) return;
   sound.unlock();
   if (e.button === 0) {
     if (fpMode && document.pointerLockElement !== canvas) {
@@ -666,6 +720,16 @@ canvas.addEventListener('mousedown', (e) => {
     }
     if (currentWeapon.isRanged) {
       if (player.mode !== 'hang' && player.mode !== 'climb') {
+        if (parryBowTimer > 0) {
+          // Parry-Loaded Counter: instant full-charge 3-arrow Astral Nova shot!
+          parryBowTimer = 0;
+          bowState.drawing = true;
+          bowState.cancelled = false;
+          bowState.charge = 1.0;
+          releaseBowShot();
+          showToast('PARRY NOVA COUNTER!');
+          return;
+        }
         bowState.drawing = true;
         bowState.cancelled = false;
         bowState.charge = 0;
@@ -704,7 +768,7 @@ window.addEventListener('blur', () => {
   if (bowState.drawing) cancelBowDraw(true);
 });
 window.addEventListener('mousemove', (e) => {
-  if (inHomeScreen || settingsOpen || joinModalOpen || koTimer > 0) return;
+  if (inHomeScreen || settingsOpen || joinModalOpen || serversOpen || koTimer > 0) return;
   const baseSens = settings.sensitivity || 1.0;
   const sens = baseSens * (1 - bowZoomBlend * 0.42);
   const ySign = settings.invertY ? -1 : 1;
@@ -761,6 +825,16 @@ function toggleFirstPerson(forceMode = null) {
   }
 }
 
+function toggleInkStyle() {
+  settings.inkStyle = !settings.inkStyle;
+  pipeline.setInkAmount(settings.inkStyle ? 0.85 : 0);
+  btnInk.textContent = `Ink: ${settings.inkStyle ? 'ON' : 'OFF'} [K]`;
+  btnInk.classList.toggle('active', settings.inkStyle);
+  saveSettings();
+  syncSettingsUI();
+  showToast(settings.inkStyle ? 'Sumi-e Living Ink Style: ON' : 'Classic Arena Color Style: ON');
+}
+
 function toggleTiltShift() {
   tiltEnabled = !tiltEnabled;
   settings.tiltShift = tiltEnabled;
@@ -771,13 +845,23 @@ function toggleTiltShift() {
   syncSettingsUI();
 }
 
+btnInk.addEventListener('click', toggleInkStyle);
 btnView.addEventListener('click', () => toggleFirstPerson());
 
 // Multiplayer setup (WebRTC P2P across states on Vercel + optional local WS fallback)
 const urlParams = new URLSearchParams(window.location.search);
 const initialRoom = (urlParams.get('room') || 'ARENA1').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) || 'ARENA1';
+const roomDirectory = createRoomDirectory();
 
 const multiplayer = createMultiplayerSystem(scene, vfx, {
+  roomDirectory,
+  getLocalMap: () => activeMapId,
+  onRoomMap: (mapId) => {
+    if (mapId && mapId !== activeMapId) {
+      setActiveMap(mapId, true);
+      syncHomeUI();
+    }
+  },
   getLocalBeacons: () => collectedCount,
   getLocalWeaponId: () => currentWeapon.id,
   getLocalSnapshot: () => ({
@@ -833,18 +917,31 @@ const multiplayer = createMultiplayerSystem(scene, vfx, {
     hitStopTimer = clash.perfect ? 0.068 : 0.04;
     const col = clash.perfect ? 0xffe066 : 0x52ebff;
     vfx.spawnSparks(clash.x, clash.y, clash.z, { count: clash.perfect ? 24 : 12, color: col, speed: 8.5, up: 3.4, life: 0.34 });
+    vfx.spawnInkSplash(clash.x, clash.y, clash.z, clash.perfect ? 16 : 8, 0x0b0e14);
+    vfx.swirlBlossoms(clash.x, clash.y, clash.z, clash.perfect ? 2.2 : 1.15);
     vfx.spawnRing(clash.x, clash.y - 0.1, clash.z, { color: col, startScale: 0.3, endScale: clash.perfect ? 3.8 : 2.2, life: 0.28 });
     camState.trauma = Math.min(0.55, camState.trauma + (clash.perfect ? 0.36 : 0.18));
     if (clash.attackerId === multiplayer.localId) {
       player.vx -= Math.sin(player.yaw) * 4.8;
       player.vz -= Math.cos(player.yaw) * 4.8;
-      if (clash.perfect) {
+      if (clash.arrowDeflect) {
+        arrowDeflectToastTimer = 0.9;
+        showToast('ARROW DEFLECTED BACK AT YOU!');
+      } else if (clash.perfect) {
         parryToastTimer = 0.7;
         showToast(`PARRIED by ${clash.defenderName || 'Ninja'}!`);
       }
     } else if (clash.defenderId === multiplayer.localId) {
-      parryToastTimer = 0.75;
-      showToast(clash.perfect ? 'PERFECT PARRY!' : 'BLOCKED!');
+      if (clash.perfect) {
+        parryBowTimer = 10.0;
+      }
+      if (clash.arrowDeflect) {
+        arrowDeflectToastTimer = 1.0;
+        showToast('ARROW DEFLECT! Parry Nova Ready [9]');
+      } else {
+        parryToastTimer = 0.75;
+        showToast(clash.perfect ? 'PERFECT PARRY! Bow Counter Ready [9]' : 'BLOCKED!');
+      }
     }
   },
   onRemoteKO: (info) => {
@@ -925,6 +1022,14 @@ const multiplayer = createMultiplayerSystem(scene, vfx, {
         ? `${st.rttMs}ms • ${st.transportLabel}`
         : st.transportLabel
       : 'P2P';
+
+    if (elHomeHostingBar) {
+      const showHosting = st.active;
+      elHomeHostingBar.classList.toggle('hidden', !showHosting);
+      if (showHosting) {
+        elHomeHostingText.textContent = `${st.role === 'host' ? 'Hosting' : 'In'} Room ${st.roomCode} (${st.roster.length} online)`;
+      }
+    }
 
     elMultiHpText.textContent = `${Math.round(st.localHp)} / 100`;
     elMultiHpFill.style.width = `${Math.max(0, Math.min(100, st.localHp))}%`;
@@ -1019,6 +1124,9 @@ function syncSettingsUI() {
   btnSetDefaultView.textContent = settings.defaultView === '1st' ? '1ST PERSON' : '3RD PERSON';
   btnSetDefaultView.classList.toggle('active', true);
 
+  btnSetInk.textContent = settings.inkStyle ? 'ON' : 'OFF';
+  btnSetInk.classList.toggle('active', !!settings.inkStyle);
+
   btnSetTilt.textContent = settings.tiltShift ? 'ON' : 'OFF';
   btnSetTilt.classList.toggle('active', settings.tiltShift);
 
@@ -1039,6 +1147,10 @@ function syncSettingsUI() {
 }
 
 function applySettings() {
+  pipeline.setInkAmount(settings.inkStyle ? 0.85 : 0);
+  btnInk.textContent = `Ink: ${settings.inkStyle ? 'ON' : 'OFF'} [K]`;
+  btnInk.classList.toggle('active', !!settings.inkStyle);
+
   tiltEnabled = !!settings.tiltShift;
   if (!fpMode) pipeline.setEnabled(tiltEnabled);
   btnTilt.textContent = `Tilt-Shift: ${tiltEnabled ? 'ON' : 'OFF'}`;
@@ -1070,6 +1182,129 @@ function syncHomeUI() {
   elHomeViewPicks?.querySelectorAll('[data-view]').forEach((b) => {
     b.classList.toggle('active', b.dataset.view === settings.defaultView);
   });
+  refreshHomeRoomCount();
+}
+
+let cachedLiveRooms = [];
+let serversPollTimer = null;
+
+async function refreshHomeRoomCount() {
+  try {
+    const rooms = await roomDirectory.fetchRooms();
+    cachedLiveRooms = rooms;
+    if (elHomeLiveBadge) {
+      elHomeLiveBadge.textContent =
+        rooms.length > 0 ? `${rooms.length} live server${rooms.length === 1 ? '' : 's'} now` : 'Cross-state room codes';
+    }
+    if (btnHomeServers) {
+      btnHomeServers.textContent = rooms.length > 0 ? `Server Rooms (${rooms.length})` : 'Server Rooms';
+    }
+    if (serversOpen) {
+      renderServerRooms(rooms);
+    }
+  } catch {}
+}
+
+function escapeHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderServerRooms(rooms = cachedLiveRooms) {
+  if (!elSrvList) return;
+  const query = (inputSrvFilter?.value || '').trim().toLowerCase();
+  const filtered = rooms.filter((r) => {
+    if (!query) return true;
+    return (
+      (r.code || '').toLowerCase().includes(query) ||
+      (r.roomName || '').toLowerCase().includes(query) ||
+      (r.hostName || '').toLowerCase().includes(query) ||
+      (r.map || '').toLowerCase().includes(query)
+    );
+  });
+
+  if (elSrvCountPill) {
+    elSrvCountPill.textContent = `${rooms.length} LIVE`;
+  }
+  elSrvList.innerHTML = '';
+  elSrvEmpty?.classList.toggle('hidden', filtered.length > 0);
+
+  const st = multiplayer.getPublicState();
+  for (const r of filtered) {
+    const isCurrent = st.active && st.roomCode === r.code;
+    const isCurrentHost = isCurrent && st.role === 'host';
+    const row = document.createElement('div');
+    row.className = `srv-row${isCurrent ? ' is-self' : ''}`;
+    const mapLabel = r.map === 'greybox' ? 'Greybox Course' : 'Samurai Shrine';
+    row.innerHTML = `
+      <div class="srv-row-main">
+        <div class="srv-row-title">
+          <span class="srv-live-dot"></span>
+          <span>${escapeHtml(r.roomName || `${r.hostName}'s Arena`)}</span>
+          <span class="srv-code-badge">${escapeHtml(r.code)}</span>
+        </div>
+        <div class="srv-row-meta">
+          <span>Host: <strong>${escapeHtml(r.hostName)}</strong></span>
+          <span>Map: <strong>${mapLabel}</strong></span>
+          <span>${escapeHtml(r.transport || 'WebRTC P2P')}</span>
+        </div>
+      </div>
+      <div class="srv-row-actions">
+        <span class="srv-players-pill">${r.players || 1} / ${r.maxPlayers || 6}</span>
+        ${
+          isCurrentHost
+            ? `<button class="btn danger-btn small-btn" data-srv-leave="${escapeHtml(r.code)}">Leave Room</button>`
+            : isCurrent
+              ? `<button class="btn small-btn" data-srv-enter="${escapeHtml(r.code)}">Resume</button>`
+              : `<button class="btn cyan-btn small-btn" data-srv-join="${escapeHtml(r.code)}" data-srv-map="${escapeHtml(r.map || 'samurai')}">Join</button>`
+        }
+      </div>
+    `;
+    elSrvList.appendChild(row);
+  }
+}
+
+async function refreshServerRooms() {
+  const rooms = await roomDirectory.fetchRooms();
+  cachedLiveRooms = rooms;
+  renderServerRooms(rooms);
+  if (btnHomeServers) {
+    btnHomeServers.textContent = rooms.length > 0 ? `Server Rooms (${rooms.length})` : 'Server Rooms';
+  }
+}
+
+function openServersModal() {
+  serversOpen = true;
+  if (document.pointerLockElement === canvas) {
+    document.exitPointerLock?.();
+  }
+  keys.clear();
+  if (inputSrvName) {
+    inputSrvName.value = inputHomeName.value || inputName.value || multiplayer.getPublicState().localName;
+  }
+  if (selectSrvMap) {
+    selectSrvMap.value = activeMapId;
+  }
+  elServersModal?.classList.remove('hidden');
+  refreshServerRooms();
+  if (!serversPollTimer) {
+    serversPollTimer = setInterval(refreshServerRooms, 2500);
+  }
+}
+
+function closeServersModal() {
+  serversOpen = false;
+  elServersModal?.classList.add('hidden');
+  if (serversPollTimer) {
+    clearInterval(serversPollTimer);
+    serversPollTimer = null;
+  }
+  if (!inHomeScreen && fpMode) {
+    requestPointerLockSafe();
+  }
 }
 
 function openHomeScreen() {
@@ -1207,13 +1442,103 @@ function submitJoinModal() {
 
 btnHomeHost.addEventListener('click', () => {
   const code = generateRoomCode(5);
-  inputHomeName.value = inputHomeName.value || multiplayer.getPublicState().localName;
-  inputName.value = inputHomeName.value;
+  const name = (inputHomeName.value || multiplayer.getPublicState().localName || 'Ninja').trim();
+  inputHomeName.value = name;
+  inputName.value = name;
   inputRoom.value = code;
   enterGame();
   elMultiPanel.classList.remove('hidden');
-  multiplayer.connect(code, inputName.value);
+  multiplayer.connect(code, name, 'auto', {
+    roomName: `${name}'s Arena`,
+    isPublic: true,
+    maxPlayers: 6,
+  });
 });
+
+btnHomeServers?.addEventListener('click', openServersModal);
+btnMultiServers?.addEventListener('click', openServersModal);
+btnHomeLeave?.addEventListener('click', () => {
+  multiplayer.disconnect();
+  elMultiPanel.classList.add('hidden');
+  syncHomeUI();
+  showToast('Room closed and removed from server list');
+});
+btnJoinBrowse?.addEventListener('click', () => {
+  closeJoinModal();
+  openServersModal();
+});
+btnSrvRefresh?.addEventListener('click', refreshServerRooms);
+btnSrvClose?.addEventListener('click', closeServersModal);
+btnSrvCode?.addEventListener('click', () => {
+  closeServersModal();
+  openJoinModal();
+});
+inputSrvFilter?.addEventListener('input', () => renderServerRooms(cachedLiveRooms));
+elServersModal?.addEventListener('click', (e) => {
+  if (e.target === elServersModal) closeServersModal();
+});
+
+btnSrvCreate?.addEventListener('click', () => {
+  const code = generateRoomCode(5);
+  const name = (inputSrvName.value || inputHomeName.value || multiplayer.getPublicState().localName || 'Ninja').trim();
+  const title = (inputSrvRoomTitle?.value || `${name}'s Arena`).trim();
+  const chosenMap = selectSrvMap?.value === 'greybox' ? 'greybox' : 'samurai';
+  if (chosenMap !== activeMapId) {
+    setActiveMap(chosenMap, true);
+  }
+  inputHomeName.value = name;
+  inputName.value = name;
+  inputRoom.value = code;
+  closeServersModal();
+  enterGame();
+  elMultiPanel.classList.remove('hidden');
+  multiplayer.connect(code, name, 'auto', {
+    roomName: title,
+    isPublic: true,
+    maxPlayers: 6,
+  });
+});
+
+elSrvList?.addEventListener('click', (e) => {
+  const joinBtn = e.target.closest('[data-srv-join]');
+  if (joinBtn) {
+    const code = joinBtn.dataset.srvJoin;
+    const targetMap = joinBtn.dataset.srvMap;
+    const name = (inputSrvName?.value || inputHomeName.value || multiplayer.getPublicState().localName || 'Ninja').trim();
+    if (targetMap && targetMap !== activeMapId) {
+      setActiveMap(targetMap, true);
+    }
+    inputHomeName.value = name;
+    inputName.value = name;
+    inputRoom.value = code;
+    closeServersModal();
+    enterGame();
+    elMultiPanel.classList.remove('hidden');
+    multiplayer.connect(code, name, 'guest');
+    return;
+  }
+  const enterBtn = e.target.closest('[data-srv-enter]');
+  if (enterBtn) {
+    closeServersModal();
+    enterGame();
+    return;
+  }
+  const leaveBtn = e.target.closest('[data-srv-leave]');
+  if (leaveBtn) {
+    multiplayer.disconnect();
+    elMultiPanel.classList.add('hidden');
+    refreshServerRooms();
+    showToast('Room closed and removed from Server Rooms');
+  }
+});
+
+roomDirectory.setUpdateListener(() => {
+  if (serversOpen) refreshServerRooms();
+});
+
+window.addEventListener('pagehide', () => multiplayer.unregisterRoomNow(true));
+window.addEventListener('beforeunload', () => multiplayer.unregisterRoomNow(true));
+window.addEventListener('unload', () => multiplayer.unregisterRoomNow(true));
 
 btnHomeJoin.addEventListener('click', openJoinModal);
 btnJoinClose.addEventListener('click', closeJoinModal);
@@ -1246,6 +1571,10 @@ btnSetDefaultView.addEventListener('click', () => {
   settings.defaultView = settings.defaultView === '3rd' ? '1st' : '3rd';
   applySettings();
   if (!inHomeScreen) toggleFirstPerson(settings.defaultView === '1st');
+});
+btnSetInk.addEventListener('click', () => {
+  settings.inkStyle = !settings.inkStyle;
+  applySettings();
 });
 btnSetTilt.addEventListener('click', () => {
   settings.tiltShift = !settings.tiltShift;
@@ -1320,6 +1649,13 @@ const physicsEvents = {
     sound.playLand(impactSpeed);
     multiplayer.sendEvent('land', { strength });
     spawnDust(player.x, player.y, player.z, Math.round(5 + strength * 5), 2.8);
+    if (impactSpeed > 7) {
+      emitSoundRipple(player.x, player.y + 0.05, player.z, {
+        radius: 4.0 + strength * 2.1,
+        color: 0xe6f6ff,
+      });
+      vfx.swirlBlossoms(player.x, player.y + 0.6, player.z, 1.0 + strength * 0.55);
+    }
     if (impactSpeed > 10) {
       vfx.spawnRing(player.x, player.y, player.z, { color: 0xdff4ff, startScale: 0.35, endScale: 1.8 + strength * 0.9, life: 0.26 });
     }
@@ -1334,6 +1670,9 @@ const physicsEvents = {
     spawnDust(player.x, player.y + 0.6, player.z, 9, 3.2);
     vfx.spawnRing(player.x, player.y + 0.15, player.z, { color: 0x52ebff, startScale: 0.35, endScale: 2.5, life: 0.24 });
     vfx.spawnSparks(player.x, player.y + 0.8, player.z, { count: 10, color: 0x52ebff, speed: 5.5, up: 1.8, life: 0.26 });
+    vfx.spawnInkSplash(player.x, player.y + 0.8, player.z, 8, 0x0b0e14);
+    vfx.swirlBlossoms(player.x, player.y + 0.8, player.z, 1.75);
+    emitSoundRipple(player.x, player.y + 0.06, player.z, { radius: 6.2, color: 0x52ebff });
     vfx.spawnAfterimage(player.x, player.y, player.z, player.yaw, 0x52ebff);
     afterimageTimer = 0.032;
     camState.trauma = Math.min(0.28, camState.trauma + 0.14);
@@ -1560,6 +1899,15 @@ renderer.setAnimationLoop(() => {
   if (parryToastTimer > 0) {
     parryToastTimer = Math.max(0, parryToastTimer - realDt);
   }
+  if (arrowDeflectToastTimer > 0) {
+    arrowDeflectToastTimer = Math.max(0, arrowDeflectToastTimer - realDt);
+  }
+  if (parryBowTimer > 0) {
+    parryBowTimer = Math.max(0, parryBowTimer - realDt);
+  }
+  if (soundRippleNetCooldown > 0) {
+    soundRippleNetCooldown = Math.max(0, soundRippleNetCooldown - realDt);
+  }
 
   const isGuarding =
     guardHeld &&
@@ -1593,6 +1941,16 @@ renderer.setAnimationLoop(() => {
       onFootstep(sprint) {
         sound.playFootstep(sprint);
         if (sprint) spawnDust(rx, ry, rz, 2, 1.1);
+        // Stealth crouch/prone steps are completely silent! Full standing sprints/runs radiate 3D sound ripples
+        if (player.stance === 'stand' && !isHidden) {
+          emitSoundRipple(rx, ry + 0.05, rz, {
+            radius: sprint ? 5.6 : 3.2,
+            color: sprint ? 0x7ee8ff : 0xc8e4f4,
+            opacity: sprint ? 0.72 : 0.42,
+            life: sprint ? 0.52 : 0.38,
+            throttleNet: true,
+          });
+        }
       },
       onSwingStart: handleSwingStart,
       onSwingHitFrame(combo) {
@@ -1723,6 +2081,8 @@ renderer.setAnimationLoop(() => {
         for (const h of [...hits, ...pvpHits]) {
           sound.playSwordHit();
           refreshAirCombat(player, currentWeapon);
+          vfx.spawnInkSplash(h.x, h.y, h.z, h.finisher ? 18 : 10, 0x0b0e14);
+          vfx.swirlBlossoms(h.x, h.y, h.z, h.finisher ? 2.2 : 1.1);
           if (h.finisher) {
             vfx.spawnShatter(h.x, h.y, h.z, 14, 0xff4a2b);
             vfx.spawnRing(h.x, h.y - 0.6, h.z, { color: sparkColor, startScale: 0.5, endScale: 4.2, life: 0.35 });
@@ -1810,6 +2170,8 @@ renderer.setAnimationLoop(() => {
       for (const h of hits) {
         sound.playSwordHit();
         refreshAirCombat(player, currentWeapon);
+        vfx.spawnInkSplash(h.x, h.y, h.z, a.isNova ? 16 : 9, 0x0b0e14);
+        vfx.swirlBlossoms(h.x, h.y, h.z, a.isNova ? 1.9 : 1.0);
         vfx.spawnRing(h.x, h.y - 0.6, h.z, { color: a.color, startScale: 0.4, endScale: a.isNova ? 3.8 : 2.2, life: 0.28 });
         vfx.spawnSparks(h.x, h.y, h.z, { count: a.isNova ? 20 : 12, color: a.color, speed: 7.0, up: 3.2, life: 0.34 });
         if (h.finisher) vfx.spawnShatter(h.x, h.y, h.z, 14, 0xff4a2b);
@@ -1890,8 +2252,14 @@ renderer.setAnimationLoop(() => {
   if (koTimer > 0) {
     elState.textContent = 'ELIMINATED';
     elState.style.color = '#ff5a5f';
+  } else if (arrowDeflectToastTimer > 0) {
+    elState.textContent = 'ARROW DEFLECT!';
+    elState.style.color = '#ffe066';
   } else if (parryToastTimer > 0) {
     elState.textContent = 'PARRY CLASH!';
+    elState.style.color = '#ffe066';
+  } else if (parryBowTimer > 0 && currentWeapon.isRanged) {
+    elState.textContent = 'PARRY NOVA READY!';
     elState.style.color = '#ffe066';
   } else if (wallSplatToastTimer > 0) {
     elState.textContent = 'WALL-SPLAT!';
@@ -2000,7 +2368,7 @@ renderer.setAnimationLoop(() => {
 
   // Update pooled VFX, ragdolls & dust particles (use realDt so effects stay lively during brief hit-stop)
   ragdollSystem.step(realDt);
-  vfx.update(realDt);
+  vfx.update(realDt, rx, rz);
   for (const p of dustPool) {
     if (p.life <= 0) continue;
     p.life -= realDt;

@@ -10,19 +10,30 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
  * normal/ARM PBR maps, organic moss/soil ground pads, gusting meadow wind, and ninja-parting physics.
  */
 export function createGrassSystem(scene) {
-  const patches = [
-    // Tall grass patches (hide crouch + prone)
-    { type: 'tall', x: -6.8, z: 7.6, radius: 2.65 },
-    { type: 'tall', x: 6.8, z: 5.8, radius: 2.45 },
-    { type: 'tall', x: -12.5, z: -13.2, radius: 2.55 },
-    { type: 'tall', x: 12.2, z: 5.0, radius: 2.35 },
+  const MAP_PATCHES = {
+    greybox: [
+      // Tall grass patches (hide crouch + prone)
+      { type: 'tall', x: -6.8, z: 7.6, radius: 2.65 },
+      { type: 'tall', x: 6.8, z: 5.8, radius: 2.45 },
+      { type: 'tall', x: -12.5, z: -13.2, radius: 2.55 },
+      { type: 'tall', x: 12.2, z: 5.0, radius: 2.35 },
 
-    // Low grass patches (hide prone / lie-flat only)
-    { type: 'low', x: -1.2, z: 10.2, radius: 2.45 },
-    { type: 'low', x: 1.8, z: -11.8, radius: 2.45 },
-    { type: 'low', x: 17.5, z: 18.2, radius: 2.45 },
-    { type: 'low', x: -11.0, z: -1.5, radius: 2.35 },
-  ];
+      // Low grass patches (hide prone / lie-flat only)
+      { type: 'low', x: -1.2, z: 10.2, radius: 2.45 },
+      { type: 'low', x: 1.8, z: -11.8, radius: 2.45 },
+      { type: 'low', x: 17.5, z: 18.2, radius: 2.45 },
+      { type: 'low', x: -11.0, z: -1.5, radius: 2.35 },
+    ],
+    samurai: [
+      // Flanking courtyard tall bamboo-grass ambush patches along the Torii approach
+      { type: 'tall', x: -7.5, z: 9.5, radius: 2.6 },
+      { type: 'tall', x: 7.5, z: 9.5, radius: 2.5 },
+      // Low meadow stealth cover near side flank stones & wall routes
+      { type: 'low', x: -13.0, z: 2.2, radius: 2.45 },
+      { type: 'low', x: 11.5, z: 1.5, radius: 2.4 },
+    ],
+  };
+  let activeMapId = 'greybox';
 
   const uniforms = {
     uTime: { value: 0 },
@@ -83,21 +94,29 @@ export function createGrassSystem(scene) {
   groundPadGeom.rotateX(-Math.PI * 2 * 0.25);
 
   const grassRoot = new THREE.Group();
-  grassRoot.name = 'greybox-grass-root';
+  grassRoot.name = 'arena-grass-root';
   scene.add(grassRoot);
   let enabled = true;
 
-  const groundGroup = new THREE.Group();
-  for (const patch of patches) {
-    const pad = new THREE.Mesh(groundPadGeom, groundPadMat);
-    const scale = patch.radius * (patch.type === 'tall' ? 2.28 : 2.18);
-    pad.position.set(patch.x, 0.008, patch.z);
-    pad.rotation.y = Math.random() * Math.PI * 2;
-    pad.scale.set(scale, 1, scale * (0.92 + Math.random() * 0.16));
-    pad.receiveShadow = true;
-    groundGroup.add(pad);
+  const mapGroups = {
+    greybox: new THREE.Group(),
+    samurai: new THREE.Group(),
+  };
+  mapGroups.samurai.visible = false;
+  for (const [mapId, list] of Object.entries(MAP_PATCHES)) {
+    const groundGroup = new THREE.Group();
+    for (const patch of list) {
+      const pad = new THREE.Mesh(groundPadGeom, groundPadMat);
+      const scale = patch.radius * (patch.type === 'tall' ? 2.28 : 2.18);
+      pad.position.set(patch.x, 0.008, patch.z);
+      pad.rotation.y = Math.random() * Math.PI * 2;
+      pad.scale.set(scale, 1, scale * (0.92 + Math.random() * 0.16));
+      pad.receiveShadow = true;
+      groundGroup.add(pad);
+    }
+    mapGroups[mapId].add(groundGroup);
+    grassRoot.add(mapGroups[mapId]);
   }
-  grassRoot.add(groundGroup);
 
   function buildGrassMaterial(
     sourceMat,
@@ -210,40 +229,43 @@ export function createGrassSystem(scene) {
   }
 
   function populateInstancedClumps(clumpVariants, mat, patchFilter, placementsBuilder, castShadow) {
-    // Group placements by variant index so each distinct clump geometry gets its own crisp InstancedMesh
-    const perVariant = clumpVariants.map(() => []);
-    for (const patch of patches.filter(patchFilter)) {
-      placementsBuilder(patch, perVariant);
-    }
-
+    const meshes = [];
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
-    const meshes = [];
 
-    for (let vi = 0; vi < clumpVariants.length; vi++) {
-      const placements = perVariant[vi];
-      if (!placements.length) continue;
-
-      const inst = new THREE.InstancedMesh(clumpVariants[vi].geometry, mat, placements.length);
-      inst.castShadow = castShadow;
-      inst.receiveShadow = true;
-
-      for (let i = 0; i < placements.length; i++) {
-        const p = placements[i];
-        dummy.position.set(p.x, p.y, p.z);
-        dummy.rotation.set(p.rx, p.ry, p.rz);
-        dummy.scale.set(p.sx, p.sy, p.sz);
-        dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
-
-        col.setHex(p.tint);
-        inst.setColorAt(i, col);
+    for (const [mapId, list] of Object.entries(MAP_PATCHES)) {
+      const targetGroup = mapGroups[mapId];
+      // Group placements by variant index so each distinct clump geometry gets its own crisp InstancedMesh
+      const perVariant = clumpVariants.map(() => []);
+      for (const patch of list.filter(patchFilter)) {
+        placementsBuilder(patch, perVariant);
       }
 
-      inst.instanceMatrix.needsUpdate = true;
-      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-      grassRoot.add(inst);
-      meshes.push(inst);
+      for (let vi = 0; vi < clumpVariants.length; vi++) {
+        const placements = perVariant[vi];
+        if (!placements.length) continue;
+
+        const inst = new THREE.InstancedMesh(clumpVariants[vi].geometry, mat, placements.length);
+        inst.castShadow = castShadow;
+        inst.receiveShadow = true;
+
+        for (let i = 0; i < placements.length; i++) {
+          const p = placements[i];
+          dummy.position.set(p.x, p.y, p.z);
+          dummy.rotation.set(p.rx, p.ry, p.rz);
+          dummy.scale.set(p.sx, p.sy, p.sz);
+          dummy.updateMatrix();
+          inst.setMatrixAt(i, dummy.matrix);
+
+          col.setHex(p.tint);
+          inst.setColorAt(i, col);
+        }
+
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        targetGroup.add(inst);
+        meshes.push(inst);
+      }
     }
 
     return meshes;
@@ -476,7 +498,8 @@ export function createGrassSystem(scene) {
 
   function getCoverAt(x, y, z) {
     if (!enabled || y > 0.45) return null;
-    for (const p of patches) {
+    const list = MAP_PATCHES[activeMapId] || [];
+    for (const p of list) {
       const dx = x - p.x;
       const dz = z - p.z;
       if (dx * dx + dz * dz <= (p.radius + 0.15) * (p.radius + 0.15)) {
@@ -497,11 +520,21 @@ export function createGrassSystem(scene) {
     grassRoot.visible = enabled;
   }
 
+  function setActiveMap(mapId) {
+    activeMapId = MAP_PATCHES[mapId] ? mapId : 'greybox';
+    for (const [id, group] of Object.entries(mapGroups)) {
+      group.visible = id === activeMapId;
+    }
+  }
+
   return {
-    patches,
+    get patches() {
+      return MAP_PATCHES[activeMapId] || [];
+    },
     foliageMeshes,
     getCoverAt,
     update,
     setEnabled,
+    setActiveMap,
   };
 }

@@ -1,4 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
+import { removeLiveRoom } from './roomRegistry.js';
 
 const NINJA_COLORS = [
   '#38e8ff', // Cyan
@@ -60,6 +61,14 @@ export function attachMultiplayerRelay(httpServer, { path = '/ws' } = {}) {
 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', `http://${req.headers.host || 'localhost'}`);
+    if (url.searchParams.get('role') === 'host-watch') {
+      const watchCode = url.searchParams.get('code') || '';
+      const watchHostId = url.searchParams.get('hostId') || '';
+      ws.on('close', () => {
+        removeLiveRoom(watchCode, watchHostId);
+      });
+      return;
+    }
     const rawRoom = (url.searchParams.get('room') || 'ARENA-1')
       .toUpperCase()
       .replace(/[^A-Z0-9_-]/g, '')

@@ -369,8 +369,16 @@ kbd {
 
 .multi-btns {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 5px;
+}
+
+.multi-btns > button {
+  grid-column: span 2;
+}
+
+.multi-btns > button:nth-child(n + 4) {
+  grid-column: span 3;
 }
 
 .small-btn {
@@ -698,8 +706,226 @@ kbd {
 
 .home-multi-row {
   display: grid;
-  grid-template-columns: 1fr 110px 110px;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 7px;
+}
+
+.home-hosting-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(76, 232, 138, 0.12);
+  border: 1px solid rgba(76, 232, 138, 0.42);
+  font-size: 11px;
+  font-weight: 700;
+  color: #a8ffd0;
+}
+
+.home-hosting-bar.hidden {
+  display: none;
+}
+
+.footer-right {
+  display: flex;
   gap: 8px;
+}
+
+.servers-card {
+  width: min(780px, 100%);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: rgba(12, 24, 34, 0.94);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(56, 232, 255, 0.25);
+  border-top: 2px solid rgba(56, 232, 255, 0.72);
+  border-radius: 20px;
+  padding: 24px 26px;
+  color: #f3f7fb;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.65);
+}
+
+.servers-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.servers-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.srv-count-pill {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #4ce88a;
+  background: rgba(76, 232, 138, 0.14);
+  border: 1px solid rgba(76, 232, 138, 0.42);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.srv-create-box {
+  background: rgba(240, 118, 25, 0.08);
+  border: 1px solid rgba(240, 118, 25, 0.28);
+  border-radius: 14px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.srv-section-head,
+.srv-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.srv-hint {
+  font-size: 11px;
+  color: #8cb2ca;
+}
+
+.srv-create-grid {
+  display: grid;
+  grid-template-columns: 140px 1fr 145px 135px;
+  gap: 8px;
+}
+
+.srv-select {
+  cursor: pointer;
+}
+
+.srv-filter {
+  width: 220px;
+  font-size: 12px;
+}
+
+.srv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 310px;
+  overflow-y: auto;
+}
+
+.srv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.srv-row:hover {
+  background: rgba(56, 232, 255, 0.07);
+  border-color: rgba(56, 232, 255, 0.36);
+}
+
+.srv-row.is-self {
+  border-color: rgba(76, 232, 138, 0.55);
+  background: rgba(76, 232, 138, 0.08);
+}
+
+.srv-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.srv-row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f4f9fc;
+}
+
+.srv-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4ce88a;
+  box-shadow: 0 0 8px #4ce88a;
+  flex: none;
+}
+
+.srv-code-badge {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #9ff6ff;
+  background: rgba(56, 232, 255, 0.14);
+  border: 1px solid rgba(56, 232, 255, 0.35);
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+
+.srv-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #9ab9cc;
+}
+
+.srv-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.srv-players-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e4f1f8;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 4px 9px;
+}
+
+.srv-empty {
+  text-align: center;
+  padding: 28px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  color: #8cb2ca;
+}
+
+.srv-empty.hidden {
+  display: none;
+}
+
+@media (max-width: 780px) {
+  .srv-create-grid {
+    grid-template-columns: 1fr;
+  }
+  .srv-list-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .srv-filter {
+    width: 100%;
+  }
 }
 
 .home-multi-row .small-btn {
@@ -795,6 +1021,7 @@ kbd {
   font-size: 24px;
   font-weight: 900;
   letter-spacing: 0.04em;
+  color: #f5f9fd;
 }
 
 .settings-grid {

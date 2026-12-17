@@ -276,7 +276,124 @@ export function createVFXSystem(scene) {
     }
   }
 
-  function update(dt) {
+  // 5. 3D Sound Ripple Echo Rings (visible through cover/around corners when sprinting/clashing)
+  const ripples = [];
+  const rippleGeom = new THREE.RingGeometry(0.84, 0.98, 36);
+  rippleGeom.rotateX(-Math.PI * 0.5);
+  for (let i = 0; i < 18; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xe8f6ff,
+      transparent: true,
+      opacity: 0.6,
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(rippleGeom, mat);
+    mesh.visible = false;
+    mesh.renderOrder = 10;
+    scene.add(mesh);
+    ripples.push({ mesh, mat, life: 0, maxLife: 0.65, endRadius: 4.5, maxOp: 0.55 });
+  }
+
+  function spawnSoundRipple(x, y, z, { radius = 4.6, color = 0xe8f6ff, opacity = 0.52, life = 0.65 } = {}) {
+    for (const rp of ripples) {
+      if (rp.life > 0) continue;
+      rp.life = life;
+      rp.maxLife = life;
+      rp.endRadius = radius;
+      rp.maxOp = opacity;
+      rp.mat.color.setHex(color);
+      rp.mat.opacity = opacity;
+      rp.mesh.position.set(x, y + 0.05, z);
+      rp.mesh.scale.setScalar(0.25);
+      rp.mesh.visible = true;
+      break;
+    }
+  }
+
+  // 6. Sumi-e Ink Splatter Bursts (crisp non-additive ink drops for Samurai hits & parries)
+  const inkDrops = [];
+  const inkGeom = new THREE.BoxGeometry(0.13, 0.13, 0.13);
+  const inkMat = new THREE.MeshBasicMaterial({ color: 0x0b0d12, transparent: true, opacity: 0.9 });
+  for (let i = 0; i < 36; i++) {
+    const m = new THREE.Mesh(inkGeom, inkMat.clone());
+    m.visible = false;
+    scene.add(m);
+    inkDrops.push({ mesh: m, mat: m.material, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.45 });
+  }
+
+  function spawnInkSplash(x, y, z, count = 10, color = 0x0b0d12) {
+    let spawned = 0;
+    for (const d of inkDrops) {
+      if (d.life > 0) continue;
+      d.life = 0.34 + Math.random() * 0.22;
+      d.maxLife = d.life;
+      const a = Math.random() * Math.PI * 2;
+      const spd = 2.6 + Math.random() * 5.2;
+      d.vx = Math.cos(a) * spd;
+      d.vy = 2.0 + Math.random() * 3.8;
+      d.vz = Math.sin(a) * spd;
+      d.mat.color.setHex(color);
+      d.mat.opacity = 0.92;
+      d.mesh.position.set(x, y, z);
+      d.mesh.scale.setScalar(0.8 + Math.random() * 0.8);
+      d.mesh.visible = true;
+      spawned++;
+      if (spawned >= count) break;
+    }
+  }
+
+  // 7. Ambient Wind Cherry Blossoms (physically react/swirl to dashes, slashes & clashes!)
+  const PETAL_COUNT = 72;
+  const petalGeom = new THREE.PlaneGeometry(0.11, 0.07);
+  const petalMat = new THREE.MeshBasicMaterial({
+    color: 0xffb3cf,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.86,
+  });
+  const petalMesh = new THREE.InstancedMesh(petalGeom, petalMat, PETAL_COUNT);
+  petalMesh.frustumCulled = false;
+  scene.add(petalMesh);
+
+  const petals = [];
+  const pDummy = new THREE.Object3D();
+  const pCol = new THREE.Color();
+  for (let i = 0; i < PETAL_COUNT; i++) {
+    petals.push({
+      x: (Math.random() - 0.5) * 34,
+      y: 0.4 + Math.random() * 9.5,
+      z: (Math.random() - 0.5) * 34,
+      vx: 1.2 + Math.random() * 0.9,
+      vy: -0.55 - Math.random() * 0.45,
+      vz: 0.7 + Math.random() * 0.7,
+      rx: Math.random() * 6,
+      ry: Math.random() * 6,
+      rz: Math.random() * 6,
+      spin: 1.8 + Math.random() * 3.0,
+    });
+    pCol.setHex(i % 4 === 0 ? 0xff6b8b : i % 3 === 0 ? 0xffd1e3 : 0xff9ec2);
+    petalMesh.setColorAt(i, pCol);
+  }
+  if (petalMesh.instanceColor) petalMesh.instanceColor.needsUpdate = true;
+
+  function swirlBlossoms(cx, cy, cz, force = 1.0, radius = 6.5) {
+    for (const pt of petals) {
+      const dx = pt.x - cx;
+      const dy = pt.y - (cy + 0.9);
+      const dz = pt.z - cz;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > radius) continue;
+      const falloff = 1 - dist / radius;
+      const inv = dist > 0.05 ? 1 / dist : 0;
+      pt.vx += (dx * inv * 6.5 - dz * inv * 4.5) * force * falloff;
+      pt.vy += (3.8 + Math.random() * 2.2) * force * falloff;
+      pt.vz += (dz * inv * 6.5 + dx * inv * 4.5) * force * falloff;
+    }
+  }
+
+  function update(dt, centerX = 0, centerZ = 0) {
     for (const s of sparks) {
       if (s.life <= 0) continue;
       s.life -= dt;
@@ -338,6 +455,65 @@ export function createVFXSystem(scene) {
       a.mat.opacity = k * 0.42;
       a.group.scale.setScalar(0.95 + (1 - k) * 0.12);
     }
+
+    for (const rp of ripples) {
+      if (rp.life <= 0) continue;
+      rp.life -= dt;
+      if (rp.life <= 0) {
+        rp.mesh.visible = false;
+        continue;
+      }
+      const p = 1 - rp.life / rp.maxLife;
+      const ease = 1 - Math.pow(1 - p, 2);
+      rp.mesh.scale.setScalar(0.25 + (rp.endRadius - 0.25) * ease);
+      rp.mat.opacity = (1 - p) * rp.maxOp;
+    }
+
+    for (const d of inkDrops) {
+      if (d.life <= 0) continue;
+      d.life -= dt;
+      if (d.life <= 0) {
+        d.mesh.visible = false;
+        continue;
+      }
+      d.vy -= 14 * dt;
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y += d.vy * dt;
+      d.mesh.position.z += d.vz * dt;
+      const k = d.life / d.maxLife;
+      d.mat.opacity = k * 0.92;
+      d.mesh.scale.setScalar(0.4 + k * 0.8);
+    }
+
+    // Drift & wrap wind-driven cherry blossoms smoothly around active player focus
+    const halfSpan = 18;
+    for (let i = 0; i < PETAL_COUNT; i++) {
+      const pt = petals[i];
+      pt.vx += (1.35 - pt.vx) * Math.min(1, dt * 1.4);
+      pt.vy += (-0.65 - pt.vy) * Math.min(1, dt * 1.6);
+      pt.vz += (0.85 - pt.vz) * Math.min(1, dt * 1.4);
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.z += pt.vz * dt;
+      pt.rx += pt.spin * dt;
+      pt.ry += pt.spin * 0.8 * dt;
+
+      if (pt.y < 0.08) {
+        pt.y = 8.5 + Math.random() * 2.5;
+        pt.x = centerX + (Math.random() - 0.5) * halfSpan * 2;
+        pt.z = centerZ + (Math.random() - 0.5) * halfSpan * 2;
+      }
+      if (pt.x - centerX > halfSpan) pt.x -= halfSpan * 2;
+      else if (pt.x - centerX < -halfSpan) pt.x += halfSpan * 2;
+      if (pt.z - centerZ > halfSpan) pt.z -= halfSpan * 2;
+      else if (pt.z - centerZ < -halfSpan) pt.z += halfSpan * 2;
+
+      pDummy.position.set(pt.x, pt.y, pt.z);
+      pDummy.rotation.set(pt.rx, pt.ry, pt.rz);
+      pDummy.updateMatrix();
+      petalMesh.setMatrixAt(i, pDummy.matrix);
+    }
+    petalMesh.instanceMatrix.needsUpdate = true;
   }
 
   return {
@@ -345,6 +521,9 @@ export function createVFXSystem(scene) {
     spawnRing,
     spawnShatter,
     spawnAfterimage,
+    spawnSoundRipple,
+    spawnInkSplash,
+    swirlBlossoms,
     pushRibbonSample,
     fadeRibbonSample,
     update,
