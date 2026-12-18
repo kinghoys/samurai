@@ -17,10 +17,10 @@ export const PHYSICS_CONFIG = {
   sprintSpeed: 10.6,
   crouchSpeed: 4.5,
   proneSpeed: 2.3,
-  groundAccel: 68.0,
-  groundDecel: 54.0,
-  airAccel: 36.0,
-  airDrag: 4.5,
+  groundAccel: 72.0,
+  groundDecel: 88.0,
+  airAccel: 38.0,
+  airDrag: 18.0,
   jumpVelocity: 17.0,
   riseGravity: 46.0,
   fallGravity: 76.0,
@@ -57,6 +57,18 @@ function overlapsXZ(x, z, r, c) {
   return x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ;
 }
 
+const nearbyColliders = [];
+function gatherNearbyColliders(x, z, colliders, pad = 8.5) {
+  nearbyColliders.length = 0;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.maxX >= x - pad && c.minX <= x + pad && c.maxZ >= z - pad && c.minZ <= z + pad) {
+      nearbyColliders.push(c);
+    }
+  }
+  return nearbyColliders;
+}
+
 export function createPlayerState(spawn = { x: -14, y: 0, z: 16, yaw: Math.PI * 0.5 }) {
   return {
     x: spawn.x,
@@ -71,6 +83,9 @@ export function createPlayerState(spawn = { x: -14, y: 0, z: 16, yaw: Math.PI * 
     yaw: spawn.yaw,
     grounded: true,
     stance: 'stand', // 'stand' | 'crouch' | 'prone'
+    inWater: false,
+    waterSurfaceY: 0,
+    waterSplashTimer: 0,
     tick: 0,
     lastGroundTick: 0,
     lastPressTick: -10000,
@@ -108,7 +123,8 @@ export function refreshAirCombat(state, weapon) {
   }
 }
 
-export function stepPlayer(state, input, colliders, events, weapon = null) {
+export function stepPlayer(state, input, allColliders, events, weapon = null, waterZones = []) {
+  const colliders = gatherNearbyColliders(state.x, state.z, allColliders, 8.5);
   const cfg = PHYSICS_CONFIG;
   const r = cfg.radius;
   const h =
@@ -132,6 +148,34 @@ export function stepPlayer(state, input, colliders, events, weapon = null) {
   if (state.wallRunCooldown > 0) state.wallRunCooldown = Math.max(0, state.wallRunCooldown - FIXED_DT);
   if (state.wallJumpLock > 0) state.wallJumpLock = Math.max(0, state.wallJumpLock - FIXED_DT);
   if (state.dashCooldown > 0) state.dashCooldown = Math.max(0, state.dashCooldown - FIXED_DT);
+  if (state.waterSplashTimer > 0) state.waterSplashTimer = Math.max(0, state.waterSplashTimer - FIXED_DT);
+
+  // Sample physical water zones (only applies when player is actually wading below bridges/stepping stones)
+  const wasInWater = !!state.inWater;
+  let activeWater = null;
+  if (state.mode === 'normal' && waterZones && waterZones.length) {
+    for (let i = 0; i < waterZones.length; i++) {
+      const wz = waterZones[i];
+      if (
+        state.x >= wz.minX &&
+        state.x <= wz.maxX &&
+        state.z >= wz.minZ &&
+        state.z <= wz.maxZ &&
+        state.y <= wz.surfaceY + 0.08
+      ) {
+        activeWater = wz;
+        break;
+      }
+    }
+  }
+  state.inWater = !!activeWater;
+  state.waterSurfaceY = activeWater ? activeWater.surfaceY : 0;
+  if (activeWater && !wasInWater) {
+    const impact = Math.max(1.2, Math.abs(state.vy));
+    if (state.vy < -2.0) state.vy *= 0.55; // fluid splash impact damping
+    events.onWaterSplash?.(state.x, activeWater.surfaceY, state.z, Math.min(1.5, impact / 10));
+    state.waterSplashTimer = 0.24;
+  }
 
   // ------------------------------------------------------------------
   // MODE: CLIMB (2-phase athletic pull-up from Dead Hang / One-Hand Hang)
@@ -532,11 +576,11 @@ export function stepPlayer(state, input, colliders, events, weapon = null) {
     const dLen = Math.hypot(dirX, dirZ) || 1;
     state.dashDirX = dirX / dLen;
     state.dashDirZ = dirZ / dLen;
-    state.dashTimer = 0.16;
+    state.dashTimer = 0.14;
     state.dashCooldown = 0.44;
     if (!state.grounded) state.airDashesLeft -= 1;
-    state.vx = state.dashDirX * 22.0;
-    state.vz = state.dashDirZ * 22.0;
+    state.vx = state.dashDirX * 21.0;
+    state.vz = state.dashDirZ * 21.0;
     state.vy = state.grounded ? 0 : Math.max(0.5, state.vy * 0.15);
     state.yaw = Math.atan2(state.dashDirX, state.dashDirZ);
     state.wallJumpLock = 0;
@@ -545,15 +589,21 @@ export function stepPlayer(state, input, colliders, events, weapon = null) {
 
   if (state.dashTimer > 0) {
     state.dashTimer = Math.max(0, state.dashTimer - FIXED_DT);
-    state.vx = state.dashDirX * 22.0;
-    state.vz = state.dashDirZ * 22.0;
+    state.vx = state.dashDirX * 21.0;
+    state.vz = state.dashDirZ * 21.0;
     if (!state.grounded) state.vy = 0;
     if (state.dashTimer === 0) {
-      state.vx = state.dashDirX * cfg.sprintSpeed;
-      state.vz = state.dashDirZ * cfg.sprintSpeed;
+      if (hasMove) {
+        const exitSpeed = input.sprint ? cfg.sprintSpeed : cfg.walkSpeed;
+        state.vx = state.dashDirX * exitSpeed;
+        state.vz = state.dashDirZ * exitSpeed;
+      } else {
+        state.vx = 0;
+        state.vz = 0;
+      }
     }
   } else {
-    const maxSpeed =
+    const baseSpeed =
       state.stance === 'prone'
         ? cfg.proneSpeed
         : state.stance === 'crouch'
@@ -561,14 +611,15 @@ export function stepPlayer(state, input, colliders, events, weapon = null) {
           : input.sprint
             ? cfg.sprintSpeed
             : cfg.walkSpeed;
-    const targetVx = input.moveX * maxSpeed;
-    const targetVz = input.moveZ * maxSpeed;
+    const maxSpeed = activeWater ? baseSpeed * 0.68 : baseSpeed;
+    const targetVx = input.moveX * maxSpeed + (activeWater?.currentX || 0);
+    const targetVz = input.moveZ * maxSpeed + (activeWater?.currentZ || 0);
 
     if (hasMove) {
       state.yaw = Math.atan2(input.moveX, input.moveZ);
     }
 
-    const accel = state.grounded
+    const baseAccel = state.grounded
       ? hasMove
         ? cfg.groundAccel
         : cfg.groundDecel
@@ -577,6 +628,7 @@ export function stepPlayer(state, input, colliders, events, weapon = null) {
         : hasMove
           ? cfg.airAccel
           : cfg.airDrag;
+    const accel = activeWater ? baseAccel * 0.72 : baseAccel;
 
     const dvx = targetVx - state.vx;
     const dvz = targetVz - state.vz;
@@ -684,6 +736,10 @@ export function stepPlayer(state, input, colliders, events, weapon = null) {
     state.airDashesLeft = maxAirDashes;
     state.airSlashStallLeft = 2;
     state.wallStepUsed = false;
+    if (activeWater && state.waterSplashTimer <= 0 && Math.hypot(state.vx, state.vz) > 1.35) {
+      events.onWaterSplash?.(state.x, activeWater.surfaceY, state.z, 0.48);
+      state.waterSplashTimer = 0.24;
+    }
   } else {
     state.grounded = false;
     if (state.stance !== 'stand') state.stance = 'stand';

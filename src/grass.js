@@ -31,6 +31,15 @@ export function createGrassSystem(scene) {
       // Low meadow stealth cover near side flank stones & wall routes
       { type: 'low', x: -13.0, z: 2.2, radius: 2.45 },
       { type: 'low', x: 11.5, z: 1.5, radius: 2.4 },
+      // Section 1 South War-Camp flanking ambush grass
+      { type: 'tall', x: -16.8, z: 50.5, radius: 2.5 },
+      { type: 'low', x: 14.5, z: 58.2, radius: 2.3 },
+      // Section 2 East Waterfall Grotto & Riverbank ambush grass
+      { type: 'tall', x: 31.8, z: 16.5, radius: 2.55 },
+      { type: 'low', x: 51.2, z: 10.5, radius: 2.35 },
+      // Section 3 West Bamboo Forest, Temple & Dojo garden ambush grass
+      { type: 'tall', x: -32.5, z: 14.5, radius: 2.65 },
+      { type: 'low', x: -33.2, z: -13.5, radius: 2.45 },
     ],
   };
   let activeMapId = 'greybox';
@@ -112,6 +121,8 @@ export function createGrassSystem(scene) {
       pad.rotation.y = Math.random() * Math.PI * 2;
       pad.scale.set(scale, 1, scale * (0.92 + Math.random() * 0.16));
       pad.receiveShadow = true;
+      pad.matrixAutoUpdate = false;
+      pad.updateMatrix();
       groundGroup.add(pad);
     }
     mapGroups[mapId].add(groundGroup);
@@ -263,6 +274,8 @@ export function createGrassSystem(scene) {
 
         inst.instanceMatrix.needsUpdate = true;
         if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        inst.matrixAutoUpdate = false;
+        inst.updateMatrix();
         targetGroup.add(inst);
         meshes.push(inst);
       }
@@ -344,7 +357,7 @@ export function createGrassSystem(scene) {
           });
         }
       },
-      true
+      false
     );
     foliageMeshes.push(...tallMeshes);
 

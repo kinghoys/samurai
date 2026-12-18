@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildWorld } from './world.js';
 import { buildSamuraiMap } from './samuraiMap.js';
 import { createCharacter } from './character.js';
@@ -30,11 +31,18 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 0.96;
 
+const pmrem = new THREE.PMREMGenerator(renderer);
+const roomEnv = new RoomEnvironment();
 const scene = new THREE.Scene();
+scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+scene.environmentIntensity = 0.48;
+roomEnv.dispose();
+pmrem.dispose();
+
 scene.background = new THREE.Color(0x3b5e73);
-scene.fog = new THREE.Fog(0x3b5e73, 46, 105);
+scene.fog = new THREE.Fog(0x3b5e73, 55, 128);
 
 // Telephoto-style FOV for crisp tilt-shift miniature look
 const camera = new THREE.PerspectiveCamera(
@@ -46,13 +54,13 @@ const camera = new THREE.PerspectiveCamera(
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-// Lighting: cool sky fill + warm directional sunlight casting crisp shadows
-const hemiLight = new THREE.HemisphereLight(0xb2d8f8, 0x253e50, 0.95);
+// Balanced natural afternoon sunlight + sky/ground fill
+const hemiLight = new THREE.HemisphereLight(0xbcd8ee, 0x453b2f, 0.72);
 scene.add(hemiLight);
 
-const sun = new THREE.DirectionalLight(0xfff1d8, 3.15);
+const sun = new THREE.DirectionalLight(0xffe9ca, 2.45);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.025;
 const sunCam = sun.shadow.camera;
@@ -66,15 +74,39 @@ const sunOffset = new THREE.Vector3(18, 28, 14);
 scene.add(sun);
 scene.add(sun.target);
 
+const rimLight = new THREE.DirectionalLight(0x9bd2ff, 0.35);
+rimLight.position.set(-22, 16, -20);
+scene.add(rimLight);
+
 // Build arenas & runner
+let activeMapId = 'samurai';
+let mapReady = false;
+let ragdollRebuildTimer = null;
+const colliders = [];
+const beacons = [];
+const targets = [];
+const GREYBOX_SPAWN = { x: -14, y: 0, z: 16, yaw: Math.PI * 0.5 };
 const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 const greyboxMap = buildWorld(scene, maxAniso);
-const samuraiMap = buildSamuraiMap(scene, maxAniso);
-const colliders = [...greyboxMap.colliders];
-const beacons = [...greyboxMap.beacons];
-const targets = [...greyboxMap.targets];
-const GREYBOX_SPAWN = { x: -14, y: 0, z: 16, yaw: Math.PI * 0.5 };
-let activeMapId = 'samurai';
+const samuraiMap = buildSamuraiMap(scene, maxAniso, {
+  onColliderAdded(box) {
+    if (mapReady && activeMapId === 'samurai') {
+      colliders.push(box);
+      if (!ragdollRebuildTimer) {
+        ragdollRebuildTimer = setTimeout(() => {
+          ragdollRebuildTimer = null;
+          if (activeMapId === 'samurai') {
+            ragdollSystem.rebuildWorldColliders(colliders);
+          }
+        }, 120);
+      }
+    }
+  },
+});
+colliders.push(...greyboxMap.colliders);
+beacons.push(...greyboxMap.beacons);
+targets.push(...greyboxMap.targets);
+mapReady = true;
 const character = createCharacter();
 scene.add(character.root);
 const fpView = createFirstPersonViewmodel(camera);
@@ -303,7 +335,7 @@ const DEFAULT_SETTINGS = {
   invertY: false,
   defaultView: '3rd',
   map: 'samurai',
-  inkStyle: true,
+  inkStyle: false,
   tiltShift: true,
   shadows: true,
   quality: 'high', // 'high' | 'medium' | 'fast'
@@ -315,9 +347,14 @@ const DEFAULT_SETTINGS = {
 function loadSettings() {
   try {
     const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-    return { ...DEFAULT_SETTINGS, ...raw };
+    const merged = { ...DEFAULT_SETTINGS, ...raw };
+    if (!raw.inkStyleMigratedV2) {
+      merged.inkStyle = false;
+      merged.inkStyleMigratedV2 = true;
+    }
+    return merged;
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, inkStyleMigratedV2: true };
   }
 }
 
@@ -497,7 +534,8 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  keys.delete(e.code);
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
   if (e.code === 'Space') {
     jumpQueuedRelease = true;
   }
@@ -505,7 +543,6 @@ window.addEventListener('keyup', (e) => {
     guardHeld = false;
     multiplayer.setGuardState(false, 0);
   }
-  keys.delete(e.code);
 });
 
 function selectWeapon(id) {
@@ -539,17 +576,8 @@ let wallSplatToastTimer = 0;
 let parryToastTimer = 0;
 let arrowDeflectToastTimer = 0;
 let parryBowTimer = 0;
-let soundRippleNetCooldown = 0;
 let guardHeld = false;
 let parryStartMs = 0;
-
-function emitSoundRipple(x, y, z, { radius = 4.5, color = 0xe8f6ff, opacity = 0.78, life = 0.56, throttleNet = false } = {}) {
-  vfx.spawnSoundRipple(x, y, z, { radius, color, opacity, life });
-  if (multiplayer.isConnected && (!throttleNet || soundRippleNetCooldown <= 0)) {
-    soundRippleNetCooldown = throttleNet ? 0.24 : 0.08;
-    multiplayer.sendEvent('sound-ripple', { x, y, z, radius, color, opacity, life });
-  }
-}
 
 // Hold-LMB Bow Draw / Release / RMB-Cancel State
 const bowState = {
@@ -604,10 +632,6 @@ function releaseBowShot() {
   const col = isFull || isDashShot ? currentWeapon.dashTrailColor : currentWeapon.edgeColor;
   vfx.spawnSparks(ox, oy, oz, { count: isFull ? 16 : 7, color: col, speed: 4.5, up: 1.5, life: 0.22 });
   vfx.swirlBlossoms(ox, oy, oz, isFull ? 1.85 : 0.95);
-  emitSoundRipple(player.x, player.y + 0.06, player.z, {
-    radius: isFull ? 6.4 : 4.2,
-    color: col,
-  });
   if (isFull || isDashShot) {
     vfx.spawnRing(ox, oy, oz, { color: col, startScale: 0.2, endScale: 1.9, life: 0.24 });
   }
@@ -655,10 +679,6 @@ function handleSwingStart(combo) {
   if (!currentWeapon.isRanged) {
     sound.playSwordSwing(combo);
     vfx.swirlBlossoms(player.x, player.y + 0.9, player.z, combo === 5 ? 2.1 : 1.15);
-    emitSoundRipple(player.x, player.y + 0.06, player.z, {
-      radius: combo === 5 ? 6.6 : 4.5,
-      color: currentWeapon.dashTrailColor,
-    });
   }
   multiplayer.sendSwing(combo === 5);
   const dur = (combo === 3 ? 0.34 : combo === 5 ? 0.28 : 0.26) / currentWeapon.swingSpeedMult;
@@ -760,12 +780,21 @@ window.addEventListener('mouseup', (e) => {
     rmbDown = false;
   }
 });
-window.addEventListener('blur', () => {
+function clearAllMovementInputs() {
+  keys.clear();
+  jumpQueuedPress = false;
+  jumpQueuedRelease = false;
+  crouchQueuedPress = false;
+  dashQueuedPress = false;
   rmbDown = false;
   guardHeld = false;
   parryStartMs = 0;
   multiplayer?.setGuardState?.(false, 0);
   if (bowState.drawing) cancelBowDraw(true);
+}
+window.addEventListener('blur', clearAllMovementInputs);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearAllMovementInputs();
 });
 window.addEventListener('mousemove', (e) => {
   if (inHomeScreen || settingsOpen || joinModalOpen || serversOpen || koTimer > 0) return;
@@ -1106,7 +1135,7 @@ function applyPixelQuality() {
       ? 0.75
       : settings.quality === 'medium'
         ? 1.0
-        : Math.min(dpr, 1.5);
+        : Math.min(dpr, 1.3);
   renderer.setPixelRatio(currentPixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   pipeline.setSize(window.innerWidth, window.innerHeight, currentPixelRatio);
@@ -1650,14 +1679,7 @@ const physicsEvents = {
     multiplayer.sendEvent('land', { strength });
     spawnDust(player.x, player.y, player.z, Math.round(5 + strength * 5), 2.8);
     if (impactSpeed > 7) {
-      emitSoundRipple(player.x, player.y + 0.05, player.z, {
-        radius: 4.0 + strength * 2.1,
-        color: 0xe6f6ff,
-      });
       vfx.swirlBlossoms(player.x, player.y + 0.6, player.z, 1.0 + strength * 0.55);
-    }
-    if (impactSpeed > 10) {
-      vfx.spawnRing(player.x, player.y, player.z, { color: 0xdff4ff, startScale: 0.35, endScale: 1.8 + strength * 0.9, life: 0.26 });
     }
     if (impactSpeed > 14) {
       camState.trauma = Math.min(0.45, camState.trauma + 0.22);
@@ -1668,11 +1690,9 @@ const physicsEvents = {
     sound.playDash();
     multiplayer.sendEvent('dash');
     spawnDust(player.x, player.y + 0.6, player.z, 9, 3.2);
-    vfx.spawnRing(player.x, player.y + 0.15, player.z, { color: 0x52ebff, startScale: 0.35, endScale: 2.5, life: 0.24 });
     vfx.spawnSparks(player.x, player.y + 0.8, player.z, { count: 10, color: 0x52ebff, speed: 5.5, up: 1.8, life: 0.26 });
     vfx.spawnInkSplash(player.x, player.y + 0.8, player.z, 8, 0x0b0e14);
     vfx.swirlBlossoms(player.x, player.y + 0.8, player.z, 1.75);
-    emitSoundRipple(player.x, player.y + 0.06, player.z, { radius: 6.2, color: 0x52ebff });
     vfx.spawnAfterimage(player.x, player.y, player.z, player.yaw, 0x52ebff);
     afterimageTimer = 0.032;
     camState.trauma = Math.min(0.28, camState.trauma + 0.14);
@@ -1701,6 +1721,22 @@ const physicsEvents = {
     vfx.spawnRing(x, y, z, { color: currentWeapon.dashTrailColor, startScale: 0.4, endScale: 2.6, life: 0.24 });
     vfx.spawnAfterimage(player.x, player.y, player.z, player.yaw, currentWeapon.dashTrailColor);
     vfx.spawnSparks(x, y, z, { count: 12, color: currentWeapon.dashTrailColor, speed: 5.5, up: 2.2, life: 0.28 });
+  },
+  onWaterSplash(wx, wy, wz, strength = 0.7) {
+    vfx.spawnRing(wx, wy + 0.03, wz, { color: 0xa6ecff, startScale: 0.35, endScale: 1.9 + strength * 1.4, life: 0.42 });
+    vfx.spawnSparks(wx, wy + 0.08, wz, {
+      count: Math.round(5 + strength * 8),
+      color: 0xdff7ff,
+      speed: 2.8 + strength * 2.5,
+      up: 2.6 + strength * 2.2,
+      life: 0.34,
+      scale: 0.75,
+    });
+    if (strength > 0.65) {
+      sound.playLand(strength * 9);
+    } else {
+      sound.playFootstep(false);
+    }
   },
   onWallKick() {
     character.triggerJumpStretch();
@@ -1766,7 +1802,7 @@ let accumulator = 0;
 
 renderer.setAnimationLoop(() => {
   timer.update();
-  const realDt = Math.min(Math.max(timer.getDelta(), 0), 0.1);
+  const realDt = Math.min(Math.max(timer.getDelta(), 0), 0.05);
   if (hitStopTimer > 0) {
     hitStopTimer = Math.max(0, hitStopTimer - realDt);
   }
@@ -1780,7 +1816,14 @@ renderer.setAnimationLoop(() => {
       if (!runStarted && (Math.hypot(inp.moveX, inp.moveZ) > 0.1 || inp.jumpPressed || inp.dashPressed)) {
         runStarted = true;
       }
-      stepPlayer(player, inp, colliders, physicsEvents, currentWeapon);
+      stepPlayer(
+        player,
+        inp,
+        colliders,
+        physicsEvents,
+        currentWeapon,
+        activeMapId === 'samurai' ? samuraiMap.waterZones : []
+      );
 
       // Respawn if fallen off the floating blue slab
       if (player.y < -9) {
@@ -1905,9 +1948,6 @@ renderer.setAnimationLoop(() => {
   if (parryBowTimer > 0) {
     parryBowTimer = Math.max(0, parryBowTimer - realDt);
   }
-  if (soundRippleNetCooldown > 0) {
-    soundRippleNetCooldown = Math.max(0, soundRippleNetCooldown - realDt);
-  }
 
   const isGuarding =
     guardHeld &&
@@ -1941,16 +1981,6 @@ renderer.setAnimationLoop(() => {
       onFootstep(sprint) {
         sound.playFootstep(sprint);
         if (sprint) spawnDust(rx, ry, rz, 2, 1.1);
-        // Stealth crouch/prone steps are completely silent! Full standing sprints/runs radiate 3D sound ripples
-        if (player.stance === 'stand' && !isHidden) {
-          emitSoundRipple(rx, ry + 0.05, rz, {
-            radius: sprint ? 5.6 : 3.2,
-            color: sprint ? 0x7ee8ff : 0xc8e4f4,
-            opacity: sprint ? 0.72 : 0.42,
-            life: sprint ? 0.52 : 0.38,
-            throttleNet: true,
-          });
-        }
       },
       onSwingStart: handleSwingStart,
       onSwingHitFrame(combo) {
@@ -2185,7 +2215,8 @@ renderer.setAnimationLoop(() => {
     },
   });
 
-  // Step Sentinel enemies & swaying grass interaction
+  // Step Sentinel enemies, animated water/waterfall & swaying grass interaction
+  if (activeMapId === 'samurai') samuraiMap.update(realDt);
   grassSystem.update(realDt, rx, ry, rz);
   enemySystem.step(dt, player, isHidden);
   if (wallSplatToastTimer > 0) {
@@ -2310,6 +2341,9 @@ renderer.setAnimationLoop(() => {
       elState.textContent = 'DEAD HANG';
       elState.style.color = '#ffd166';
     }
+  } else if (player.inWater && horizSpeed > 0.35) {
+    elState.textContent = 'WADING';
+    elState.style.color = '#47d8ff';
   } else if (!player.grounded) {
     elState.textContent = 'AIRBORNE';
     elState.style.color = '#8ce8ff';
@@ -2556,11 +2590,15 @@ renderer.setAnimationLoop(() => {
     camera.lookAt(camState.focus);
   }
 
-  // Keep directional shadow frustum centered on player for crisp shadows everywhere
-  sun.target.position.set(rx, ry, rz);
-  sun.position.set(rx + sunOffset.x, ry + sunOffset.y, rz + sunOffset.z);
+  // Keep directional shadow frustum texel-snapped on player for crisp shadows without edge shimmer
+  const texelStep = 48 / 1024;
+  const sxSnap = Math.round(rx / texelStep) * texelStep;
+  const sySnap = Math.round(ry / texelStep) * texelStep;
+  const szSnap = Math.round(rz / texelStep) * texelStep;
+  sun.target.position.set(sxSnap, sySnap, szSnap);
+  sun.position.set(sxSnap + sunOffset.x, sySnap + sunOffset.y, szSnap + sunOffset.z);
 
-  pipeline.composer.render();
+  pipeline.render();
 });
 
 // Expose hooks for automated inspection and debugging

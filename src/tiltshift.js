@@ -79,14 +79,14 @@ const TiltShiftBlurShader = {
         float energy = smoothstep(0.14, 0.40, max(col.b, col.g) - col.r * 0.72);
         float keepColor = clamp(crimson * 1.15 + energy * 0.85, 0.0, 1.0);
 
-        float tone = smoothstep(0.04, 0.94, lC);
-        vec3 inkPaper = vec3(tone * 0.98, tone * 0.96, tone * 0.92);
-        vec3 styled = mix(col.rgb, inkPaper, uInkAmount * 0.74 * (1.0 - keepColor));
-        styled = mix(styled, col.rgb * vec3(1.16, 1.04, 1.0), crimson * uInkAmount * 0.5);
-        styled = mix(styled, vec3(0.05, 0.065, 0.09), edge * 0.76 * uInkAmount);
+        float tone = smoothstep(0.02, 0.95, lC);
+        vec3 inkPaper = vec3(tone * 1.04, tone * 1.01, tone * 0.96);
+        vec3 styled = mix(col.rgb, inkPaper, uInkAmount * 0.42 * (1.0 - keepColor));
+        styled = mix(styled, col.rgb * vec3(1.16, 1.04, 1.0), crimson * uInkAmount * 0.45);
+        styled = mix(styled, vec3(0.05, 0.065, 0.09), edge * 0.68 * uInkAmount);
 
-        float vig = smoothstep(0.38, 0.95, length(vUv - 0.5));
-        styled *= 1.0 - vig * 0.14 * uInkAmount;
+        float vig = smoothstep(0.42, 0.96, length(vUv - 0.5));
+        styled *= 1.0 - vig * 0.10 * uInkAmount;
         col.rgb = styled;
       }
 
@@ -152,5 +152,13 @@ export function createTiltShiftPipeline(renderer, scene, camera) {
     vPass.uniforms.uFocusBand.value = band;
   }
 
-  return { composer, setSize, setEnabled, setInkAmount, setFocusClarity };
+  function render() {
+    if (!tiltEnabled && inkAmount <= 0.01) {
+      renderer.render(scene, camera);
+      return;
+    }
+    composer.render();
+  }
+
+  return { composer, render, setSize, setEnabled, setInkAmount, setFocusClarity };
 }

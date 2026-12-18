@@ -288,7 +288,7 @@ kbd {
 
 .multi-panel {
   align-self: flex-end;
-  width: 288px;
+  width: 316px;
   background: rgba(11, 22, 32, 0.86);
   backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -375,6 +375,9 @@ kbd {
 
 .multi-btns > button {
   grid-column: span 2;
+  white-space: nowrap;
+  font-size: 10.5px;
+  padding: 6px 4px;
 }
 
 .multi-btns > button:nth-child(n + 4) {

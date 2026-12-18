@@ -623,21 +623,8 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
               lastShotCharge: msg.event.charge || 0,
             };
           } else if (msg.event.kind === 'dash') {
-            vfx.spawnRing(p.x, p.y + 0.15, p.z, { color: 0x52ebff, startScale: 0.35, endScale: 2.4, life: 0.24 });
             vfx.spawnAfterimage(p.x, p.y, p.z, p.yaw, 0x52ebff);
             vfx.swirlBlossoms(p.x, p.y + 0.8, p.z, 1.15);
-          } else if (msg.event.kind === 'sound-ripple') {
-            vfx.spawnSoundRipple(
-              msg.event.x ?? p.x,
-              msg.event.y ?? p.y + 0.06,
-              msg.event.z ?? p.z,
-              {
-                radius: msg.event.radius || 5.0,
-                color: msg.event.color || 0xe8f6ff,
-                opacity: msg.event.opacity ?? 0.72,
-                life: msg.event.life ?? 0.56,
-              }
-            );
           } else if (msg.event.kind === 'jump') {
             p.char.triggerJumpStretch();
           } else if (msg.event.kind === 'land') {
@@ -659,14 +646,6 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
         const shooter = peers.get(effectiveSender);
         if (role === 'host' && senderIdFromHost) {
           relayFromHost(effectiveSender, { ...msg, shooterId: effectiveSender });
-        }
-        if (!msg.reflected && shooter) {
-          vfx.spawnSoundRipple(msg.x ?? shooter.x, Math.max(0.06, (msg.y ?? shooter.y) - 0.9), msg.z ?? shooter.z, {
-            radius: msg.isNova ? 6.2 : 4.2,
-            color: msg.isNova ? 0xffe066 : 0x45e8ff,
-            opacity: 0.72,
-            life: 0.55,
-          });
         }
         const shooterRtt = shooter?.rttMs || Number(msg.rtt) || 40;
         callbacks.onRemoteArrow?.({
