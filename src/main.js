@@ -22,6 +22,7 @@ import { createMultiplayerSystem, generateRoomCode } from './multiplayer.js';
 import { createRoomDirectory } from './roomDirectory.js';
 import { createArrowSystem } from './arrows.js';
 import { createRagdollSystem } from './ragdoll.js';
+import { createSpatialGrid } from './spatialGrid.js';
 
 const canvas = document.querySelector('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -81,29 +82,25 @@ scene.add(rimLight);
 // Build arenas & runner
 let activeMapId = 'samurai';
 let mapReady = false;
-let ragdollRebuildTimer = null;
 const colliders = [];
+const colliderGrid = createSpatialGrid(16);
+colliders.spatialGrid = colliderGrid;
 const beacons = [];
 const targets = [];
 const GREYBOX_SPAWN = { x: -14, y: 0, z: 16, yaw: Math.PI * 0.5 };
-const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 const greyboxMap = buildWorld(scene, maxAniso);
 const samuraiMap = buildSamuraiMap(scene, maxAniso, {
   onColliderAdded(box) {
     if (mapReady && activeMapId === 'samurai') {
       colliders.push(box);
-      if (!ragdollRebuildTimer) {
-        ragdollRebuildTimer = setTimeout(() => {
-          ragdollRebuildTimer = null;
-          if (activeMapId === 'samurai') {
-            ragdollSystem.rebuildWorldColliders(colliders);
-          }
-        }, 120);
-      }
+      colliderGrid.insert(box);
+      ragdollSystem.rebuildWorldColliders(colliders);
     }
   },
 });
 colliders.push(...greyboxMap.colliders);
+colliderGrid.rebuild(colliders);
 beacons.push(...greyboxMap.beacons);
 targets.push(...greyboxMap.targets);
 mapReady = true;
@@ -208,6 +205,10 @@ const elHomeScreen = document.querySelector('#home-screen');
 const elHomeBestTime = document.querySelector('#home-best-time');
 const btnHomePlay = document.querySelector('#btn-home-play');
 const btnHomeSettings = document.querySelector('#btn-home-settings');
+const elHomeStreamBar = document.querySelector('#home-stream-bar');
+const elHomeStreamLabel = document.querySelector('#home-stream-label');
+const elHomeStreamPct = document.querySelector('#home-stream-pct');
+const elHomeStreamFill = document.querySelector('#home-stream-fill');
 const elHomeWeaponPicks = document.querySelector('#home-weapon-picks');
 const elHomeMapPicks = document.querySelector('#home-map-picks');
 const elHomeViewPicks = document.querySelector('#home-view-picks');
@@ -415,15 +416,18 @@ function setActiveMap(nextMapId, silent = false) {
   samuraiMap.mapGroup.visible = !isGreybox;
   grassSystem.setEnabled(true);
   grassSystem.setActiveMap(activeMapId);
-  enemySystem.setEnabled(isGreybox);
+  enemySystem.setActiveMap(activeMapId);
+  enemySystem.setEnabled(true);
 
   colliders.length = 0;
   colliders.push(...mapData.colliders);
+  colliderGrid.rebuild(colliders);
   beacons.length = 0;
   beacons.push(...mapData.beacons);
   targets.length = 0;
   targets.push(...mapData.targets);
   ragdollSystem.rebuildWorldColliders(colliders);
+  shadersPrewarmed = false;
 
   const bgHex = isGreybox ? 0x3b5e73 : samuraiMap.skyHex;
   scene.background.setHex(bgHex);
@@ -1352,11 +1356,106 @@ function openHomeScreen() {
   elHomeScreen.classList.remove('hidden');
 }
 
+const perfStats = { fps: 60, frameMs: 16.6, maxFrameMs: 16.6, drawCalls: 0, colliders: 0, pixelRatio: 1 };
+let perfAccumMs = 0;
+let perfFrames = 0;
+let perfMaxMs = 0;
+
+let shadersPrewarmed = false;
+let shadersPrewarming = false;
+let pendingEnterGame = false;
+let pendingEnterDeadline = 0;
+
+async function prewarmShaders() {
+  if (shadersPrewarmed || shadersPrewarming) return;
+  shadersPrewarming = true;
+  const prevCharVis = character.root.visible;
+  character.root.visible = true;
+  fpView.setVisible(true);
+  vfx.setPrewarmVisible(true);
+  ragdollSystem.setPrewarmVisible(true);
+  if (dustPool[0]) dustPool[0].mesh.visible = true;
+  try {
+    if (typeof renderer.compileAsync === 'function') {
+      await renderer.compileAsync(scene, camera);
+    } else {
+      renderer.compile(scene, camera);
+    }
+    shadersPrewarmed = true;
+  } catch (err) {
+    console.warn('Shader prewarm warning:', err);
+  } finally {
+    character.root.visible = inHomeScreen ? true : !fpMode && koTimer <= 0;
+    fpView.setVisible(fpMode && !inHomeScreen && koTimer <= 0);
+    vfx.setPrewarmVisible(false);
+    ragdollSystem.setPrewarmVisible(false);
+    if (dustPool[0]) dustPool[0].mesh.visible = dustPool[0].life > 0;
+    shadersPrewarming = false;
+    if (pendingEnterGame && inHomeScreen) {
+      pendingEnterGame = false;
+      btnHomePlay.textContent = 'PLAY SOLO';
+      enterGame();
+    }
+  }
+}
+
+function updateHomeStreamUI() {
+  if (!elHomeStreamBar) return;
+  if (activeMapId !== 'samurai') {
+    elHomeStreamBar.classList.add('ready');
+    elHomeStreamLabel.textContent = 'GREYBOX COURSE READY';
+    elHomeStreamPct.textContent = '100%';
+    elHomeStreamFill.style.width = '100%';
+    return;
+  }
+  const st = samuraiMap.getStreamProgress();
+  if (st.corePending > 0) {
+    elHomeStreamBar.classList.remove('ready');
+    elHomeStreamLabel.textContent = `STREAMING CORE ARENA (${st.mounted}/${st.total})...`;
+    elHomeStreamPct.textContent = `${st.pct}%`;
+    elHomeStreamFill.style.width = `${st.pct}%`;
+  } else if (!shadersPrewarmed) {
+    elHomeStreamBar.classList.remove('ready');
+    elHomeStreamLabel.textContent = 'PRE-COMPILING GPU SHADERS...';
+    elHomeStreamPct.textContent = `${Math.max(85, st.pct)}%`;
+    elHomeStreamFill.style.width = `${Math.max(85, st.pct)}%`;
+  } else if (st.pending > 0) {
+    elHomeStreamBar.classList.add('ready');
+    elHomeStreamLabel.textContent = `READY · CHUNKS ${st.loadedChunks}/${st.totalChunks} (${st.pct}%)`;
+    elHomeStreamPct.textContent = `${st.pct}%`;
+    elHomeStreamFill.style.width = `${st.pct}%`;
+  } else {
+    elHomeStreamBar.classList.add('ready');
+    elHomeStreamLabel.textContent = `VALLEY READY · ${perfStats.fps || 60} FPS · ${st.loadedChunks}/${st.totalChunks} CHUNKS`;
+    elHomeStreamPct.textContent = '100%';
+    elHomeStreamFill.style.width = '100%';
+  }
+}
+
+function requestEnterSolo() {
+  if (activeMapId === 'samurai' && !shadersPrewarmed) {
+    const st = samuraiMap.getStreamProgress();
+    if (st.corePending > 0 || shadersPrewarming) {
+      pendingEnterGame = true;
+      pendingEnterDeadline = performance.now() + 3000;
+      btnHomePlay.textContent = 'LOADING VALLEY...';
+      if (st.corePending === 0 && !shadersPrewarming) prewarmShaders();
+      return;
+    }
+  }
+  enterGame();
+}
+
 function enterGame() {
+  pendingEnterGame = false;
+  btnHomePlay.textContent = 'PLAY SOLO';
   inHomeScreen = false;
   elHomeScreen.classList.add('hidden');
   elHud.classList.remove('hud-hidden');
   toggleFirstPerson(settings.defaultView === '1st');
+  if (!shadersPrewarmed && !shadersPrewarming) {
+    prewarmShaders();
+  }
   if (!multiplayer.isActive) {
     showToast(
       activeMapId === 'samurai'
@@ -1385,7 +1484,7 @@ function closeSettings() {
 }
 
 // Home Screen bindings
-btnHomePlay.addEventListener('click', enterGame);
+btnHomePlay.addEventListener('click', requestEnterSolo);
 btnHomeSettings.addEventListener('click', openSettings);
 btnHome.addEventListener('click', openHomeScreen);
 btnSettings.addEventListener('click', openSettings);
@@ -2187,6 +2286,7 @@ renderer.setAnimationLoop(() => {
     enemySystem,
     multiplayer,
     sound,
+    player,
     onTargetHit(t, a) {
       t.cooldown = 4.5;
       t.core.visible = false;
@@ -2207,6 +2307,20 @@ renderer.setAnimationLoop(() => {
         if (h.finisher) vfx.spawnShatter(h.x, h.y, h.z, 14, 0xff4a2b);
       }
     },
+    onPlayerArrowHit(a) {
+      if (inHomeScreen || settingsOpen || koTimer > 0) return 'ignore';
+      const sp = Math.hypot(a.vx, a.vz) || 1;
+      const parried = multiplayer.applyBotHit({
+        fromId: a.shooterId,
+        fromName: a.shooterName || 'Samurai Archer',
+        damage: a.damage || 1.0,
+        knockbackX: (a.vx / sp) * (a.knockback || 8),
+        knockbackY: 3.0,
+        knockbackZ: (a.vz / sp) * (a.knockback || 8),
+        arrowDeflect: true,
+      });
+      return parried ? 'parried' : 'hit';
+    },
     onWallHit(wx, wy, wz) {
       sound.playSwordHit();
       vfx.spawnRing(wx, wy, wz, { color: 0xffd166, startScale: 0.4, endScale: 3.0, life: 0.32 });
@@ -2215,10 +2329,70 @@ renderer.setAnimationLoop(() => {
     },
   });
 
-  // Step Sentinel enemies, animated water/waterfall & swaying grass interaction
-  if (activeMapId === 'samurai') samuraiMap.update(realDt);
-  grassSystem.update(realDt, rx, ry, rz);
-  enemySystem.step(dt, player, isHidden);
+  // Step Sentinel bots (sword + bow combat), animated water/waterfall & GTA sector streaming
+  if (activeMapId === 'samurai') {
+    samuraiMap.update(realDt, rx, rz);
+    const st = samuraiMap.getStreamProgress();
+    if (!shadersPrewarmed && !shadersPrewarming && st.corePending === 0) {
+      prewarmShaders();
+    }
+    if (pendingEnterGame && (shadersPrewarmed || performance.now() >= pendingEnterDeadline)) {
+      pendingEnterGame = false;
+      enterGame();
+    }
+  } else if (!shadersPrewarmed && !shadersPrewarming) {
+    prewarmShaders();
+  }
+  if (inHomeScreen) {
+    updateHomeStreamUI();
+  } else {
+    grassSystem.update(realDt, rx, ry, rz);
+  }
+  enemySystem.step(dt, player, isHidden, {
+    active: !inHomeScreen && !settingsOpen && koTimer <= 0,
+    onBotSwordStrike(bot) {
+      sound.playSwing(1);
+      const dx = player.x - bot.x;
+      const dz = player.z - bot.z;
+      const dl = Math.hypot(dx, dz) || 1;
+      vfx.spawnSparks(bot.x + (dx / dl) * 0.9, bot.y + 1.05, bot.z + (dz / dl) * 0.9, {
+        count: 8,
+        color: 0xff5a36,
+        speed: 4.5,
+        up: 2.0,
+        life: 0.24,
+      });
+      multiplayer.applyBotHit({
+        fromId: bot.id,
+        fromName: bot.name,
+        damage: 1.0,
+        knockbackX: (dx / dl) * 9.5,
+        knockbackY: 2.6,
+        knockbackZ: (dz / dl) * 9.5,
+        isHeavy: bot.style === 'hybrid',
+      });
+    },
+    onBotShootArrow(bot, dx, dy, dz) {
+      sound.playBowRelease(1);
+      const hl = Math.hypot(dx, dz) || 1;
+      arrowSystem.spawnArrow({
+        x: bot.x + (dx / hl) * 0.65,
+        y: bot.y + 1.32,
+        z: bot.z + (dz / hl) * 0.65,
+        dirX: dx,
+        dirY: dy,
+        dirZ: dz,
+        speed: 32,
+        damage: 1.0,
+        knockback: 8.5,
+        color: 0xff6b35,
+        accentColor: 0xffe066,
+        enemyArrow: true,
+        shooterId: bot.id,
+        shooterName: bot.name,
+      });
+    },
+  });
   if (wallSplatToastTimer > 0) {
     wallSplatToastTimer = Math.max(0, wallSplatToastTimer - realDt);
   }
@@ -2598,6 +2772,35 @@ renderer.setAnimationLoop(() => {
   sun.target.position.set(sxSnap, sySnap, szSnap);
   sun.position.set(sxSnap + sunOffset.x, sySnap + sunOffset.y, szSnap + sunOffset.z);
 
+  // Rolling FPS & adaptive resolution telemetry
+  perfAccumMs += realDt * 1000;
+  perfFrames++;
+  if (realDt * 1000 > perfMaxMs) perfMaxMs = realDt * 1000;
+  if (perfAccumMs >= 1000) {
+    const avgMs = perfAccumMs / perfFrames;
+    perfStats.fps = Math.round(1000 / Math.max(1, avgMs));
+    perfStats.frameMs = +avgMs.toFixed(2);
+    perfStats.maxFrameMs = +perfMaxMs.toFixed(2);
+    perfStats.drawCalls = renderer.info.render.calls;
+    perfStats.colliders = colliders.length;
+    perfStats.pixelRatio = +currentPixelRatio.toFixed(2);
+    if (activeMapId === 'samurai') {
+      const st = samuraiMap.getStreamProgress();
+      perfStats.loadedChunks = st.loadedChunks;
+      perfStats.totalChunks = st.totalChunks;
+      perfStats.deferredAssets = st.deferredAssets;
+    }
+    // Step down resolution slightly only under sustained gameplay frame drops (<33 FPS)
+    if (!inHomeScreen && !settingsOpen && avgMs > 30 && currentPixelRatio > 0.85) {
+      currentPixelRatio = Math.max(0.85, +(currentPixelRatio - 0.1).toFixed(2));
+      renderer.setPixelRatio(currentPixelRatio);
+      pipeline.setSize(window.innerWidth, window.innerHeight, currentPixelRatio);
+    }
+    perfAccumMs = 0;
+    perfFrames = 0;
+    perfMaxMs = 0;
+  }
+
   pipeline.render();
 });
 
@@ -2608,6 +2811,9 @@ Object.assign(window, {
   game: {
     get player() {
       return player;
+    },
+    get perf() {
+      return perfStats;
     },
     beacons,
     resetCourse,

@@ -1173,6 +1173,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     }
 
     localHp = Math.max(0, localHp - dmg);
+    notifyChange();
     callbacks.onLocalDamaged?.({
       fromId: msg.fromId,
       fromName: msg.fromName || 'Enemy Ninja',
@@ -1734,6 +1735,7 @@ export function createMultiplayerSystem(scene, vfx, callbacks = {}) {
     sendEvent,
     fireArrow,
     setGuardState,
+    applyBotHit: applyLocalHit,
     resolvePlayerSlash,
     resolveLagCompensatedArrow,
     step,

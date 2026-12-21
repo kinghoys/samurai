@@ -40,6 +40,15 @@ export function createGrassSystem(scene) {
       // Section 3 West Bamboo Forest, Temple & Dojo garden ambush grass
       { type: 'tall', x: -32.5, z: 14.5, radius: 2.65 },
       { type: 'low', x: -33.2, z: -13.5, radius: 2.45 },
+      // Section 4 North Mountain Ridge & Cliff Fortress ambush grass
+      { type: 'tall', x: -10.5, z: -49.5, radius: 2.55 },
+      { type: 'low', x: 11.2, z: -63.0, radius: 2.4 },
+      // Section 5 East Coastal Harbor Quay ambush grass
+      { type: 'tall', x: 61.5, z: 22.0, radius: 2.5 },
+      { type: 'low', x: 62.5, z: 41.5, radius: 2.4 },
+      // Section 6 West Onsen & Canyon Bridge ambush grass
+      { type: 'tall', x: -75.5, z: -8.0, radius: 2.5 },
+      { type: 'low', x: -80.5, z: 28.5, radius: 2.4 },
     ],
   };
   let activeMapId = 'greybox';

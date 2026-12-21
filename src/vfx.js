@@ -516,6 +516,17 @@ export function createVFXSystem(scene) {
     petalMesh.instanceMatrix.needsUpdate = true;
   }
 
+  function setPrewarmVisible(active) {
+    const v = !!active;
+    if (sparks[0]) sparks[0].mesh.visible = v || sparks[0].life > 0;
+    if (rings[0]) rings[0].mesh.visible = v || rings[0].life > 0;
+    if (shards[0]) shards[0].mesh.visible = v || shards[0].life > 0;
+    if (afterimages[0]) afterimages[0].group.visible = v || afterimages[0].life > 0;
+    if (ripples[0]) ripples[0].mesh.visible = v || ripples[0].life > 0;
+    if (inkDrops[0]) inkDrops[0].mesh.visible = v || inkDrops[0].life > 0;
+    ribbonMesh.visible = v || ribbonHistory.length >= 2;
+  }
+
   return {
     spawnSparks,
     spawnRing,
@@ -526,6 +537,7 @@ export function createVFXSystem(scene) {
     swirlBlossoms,
     pushRibbonSample,
     fadeRibbonSample,
+    setPrewarmVisible,
     update,
   };
 }

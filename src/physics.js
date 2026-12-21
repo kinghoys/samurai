@@ -59,6 +59,9 @@ function overlapsXZ(x, z, r, c) {
 
 const nearbyColliders = [];
 function gatherNearbyColliders(x, z, colliders, pad = 8.5) {
+  if (colliders.spatialGrid) {
+    return colliders.spatialGrid.query(x - pad, z - pad, x + pad, z + pad, nearbyColliders);
+  }
   nearbyColliders.length = 0;
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];

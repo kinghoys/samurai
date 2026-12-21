@@ -28,6 +28,8 @@ export function createArrowSystem(scene) {
     authoritativePvp = false,
     cosmeticPvp = false,
     shooterId = null,
+    shooterName = 'Samurai Archer',
+    enemyArrow = false,
     rewindMs = 0,
     ignoreLocalWorld = false,
     reflected = false,
@@ -75,6 +77,8 @@ export function createArrowSystem(scene) {
       authoritativePvp,
       cosmeticPvp,
       shooterId,
+      shooterName,
+      enemyArrow,
       rewindMs,
       ignoreLocalWorld,
       reflected,
@@ -83,7 +87,9 @@ export function createArrowSystem(scene) {
     });
   }
 
-  function step(dt, { colliders, targets, vfx, enemySystem, multiplayer, sound, onTargetHit, onEnemyHit, onWallHit }) {
+  const nearbyArrowColliders = [];
+
+  function step(dt, { colliders, targets, vfx, enemySystem, multiplayer, sound, player, onTargetHit, onEnemyHit, onWallHit, onPlayerArrowHit }) {
     for (let i = arrows.length - 1; i >= 0; i--) {
       const a = arrows[i];
       a.life -= dt;
@@ -123,9 +129,9 @@ export function createArrowSystem(scene) {
       const aimX = a.vx / speed;
       const aimZ = a.vz / speed;
 
-      // 1. Check practice targets (skipped for remote observer arrows)
+      // 1. Check practice targets (skipped for remote observer & enemy bot arrows)
       let hitSomething = false;
-      if (!a.ignoreLocalWorld) {
+      if (!a.ignoreLocalWorld && !a.enemyArrow) {
         for (const t of targets) {
           if (t.cooldown > 0) continue;
           const dx = t.x - a.x;
@@ -143,8 +149,33 @@ export function createArrowSystem(scene) {
         continue;
       }
 
-      // 2. Check Sentinels (skipped for remote observer arrows)
-      if (enemySystem && !a.ignoreLocalWorld) {
+      // 1b. Check Bot-fired Arrows hitting or being deflected by the Local Player
+      if (a.enemyArrow && player && onPlayerArrowHit) {
+        const pdx = player.x - a.x;
+        const pdz = player.z - a.z;
+        const pdy = (player.y + 0.95) - a.y;
+        if (pdx * pdx + pdz * pdz < 0.95 * 0.95 && Math.abs(pdy) < 1.15) {
+          const outcome = onPlayerArrowHit(a);
+          if (outcome === 'parried') {
+            a.enemyArrow = false;
+            a.reflected = true;
+            a.vx = -a.vx * 1.3;
+            a.vy = Math.max(1.2, Math.abs(a.vy) + 1.1);
+            a.vz = -a.vz * 1.3;
+            a.color = 0xffe066;
+            a.glowMat.color.setHex(0xffe066);
+            a.damage = 3;
+            a.isNova = true;
+            a.life = 2.0;
+            continue;
+          }
+          a.life = 0;
+          continue;
+        }
+      }
+
+      // 2. Check Sentinels (skipped for remote observer & enemy bot arrows)
+      if (enemySystem && !a.ignoreLocalWorld && !a.enemyArrow) {
         const hits = enemySystem.resolveSlash(
           a.x,
           a.y - 0.85,
@@ -223,7 +254,10 @@ export function createArrowSystem(scene) {
         continue;
       }
 
-      for (const c of colliders) {
+      const arrowHitList = colliders.spatialGrid
+        ? colliders.spatialGrid.query(a.x - 1.2, a.z - 1.2, a.x + 1.2, a.z + 1.2, nearbyArrowColliders)
+        : colliders;
+      for (const c of arrowHitList) {
         if (
           a.x >= c.minX &&
           a.x <= c.maxX &&

@@ -114,8 +114,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
           float southCampMud = 1.0 - smoothstep(6.0, 21.0, length(vTerrainWorld.xz - vec2(2.0, 46.0)));
           float eastRiverMud = 1.0 - smoothstep(7.0, 23.0, length(vTerrainWorld.xz - vec2(44.0, 4.0)));
           float westTempleMud = 1.0 - smoothstep(8.0, 26.0, length(vTerrainWorld.xz - vec2(-46.0, -4.0)));
+          float northRidgeMud = 1.0 - smoothstep(8.0, 26.0, length(vTerrainWorld.xz - vec2(0.0, -58.0)));
+          float eastHarborMud = 1.0 - smoothstep(10.0, 30.0, length(vTerrainWorld.xz - vec2(74.0, 26.0)));
+          float westOnsenMud = 1.0 - smoothstep(10.0, 28.0, length(vTerrainWorld.xz - vec2(-88.0, 12.0)));
           float campWeight = 1.0 - smoothstep(14.0, 34.0, campDist);
-          float areaBias = max(max(max(campWeight, southCampMud), max(eastRiverMud, westTempleMud)), max(pondMud, dojoMud));
+          float areaBias = max(max(max(campWeight, southCampMud), max(eastRiverMud, westTempleMud)), max(max(max(northRidgeMud, eastHarborMud), westOnsenMud), max(pondMud, dojoMud)));
           float forestMask = clamp((1.0 - areaBias) * 0.78 + (nMacro - 0.45) * 0.85, 0.0, 1.0);
           forestMask = smoothstep(0.28, 0.76, forestMask);
 
@@ -142,8 +145,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
           float southR = 1.0 - smoothstep(6.0, 21.0, length(vTerrainWorld.xz - vec2(2.0, 46.0)));
           float eastR = 1.0 - smoothstep(7.0, 23.0, length(vTerrainWorld.xz - vec2(44.0, 4.0)));
           float westR = 1.0 - smoothstep(8.0, 26.0, length(vTerrainWorld.xz - vec2(-46.0, -4.0)));
+          float northR = 1.0 - smoothstep(8.0, 26.0, length(vTerrainWorld.xz - vec2(0.0, -58.0)));
+          float harborR = 1.0 - smoothstep(10.0, 30.0, length(vTerrainWorld.xz - vec2(74.0, 26.0)));
+          float onsenR = 1.0 - smoothstep(10.0, 28.0, length(vTerrainWorld.xz - vec2(-88.0, 12.0)));
           float campR = 1.0 - smoothstep(14.0, 34.0, length(vTerrainWorld.xz * vec2(0.95, 0.78)));
-          float fMaskR = smoothstep(0.28, 0.76, clamp((1.0 - max(max(max(campR, southR), max(eastR, westR)), max(pondR, dojoR))) * 0.78 + (nMR - 0.45) * 0.85, 0.0, 1.0));
+          float fMaskR = smoothstep(0.28, 0.76, clamp((1.0 - max(max(max(campR, southR), max(eastR, westR)), max(max(max(northR, harborR), onsenR), max(pondR, dojoR)))) * 0.78 + (nMR - 0.45) * 0.85, 0.0, 1.0));
           float wMaskR = smoothstep(0.56, 0.76, nMR * 0.65 + nDR * 0.35 + max(pondR, eastR * 0.65) * 0.25) * (1.0 - fMaskR * 0.7);
 
           float rMud = texture2D(roughnessMap, gUvR).g;
@@ -162,8 +168,10 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
           float southN = 1.0 - smoothstep(6.0, 21.0, length(vTerrainWorld.xz - vec2(2.0, 46.0)));
           float eastN = 1.0 - smoothstep(7.0, 23.0, length(vTerrainWorld.xz - vec2(44.0, 4.0)));
           float westN = 1.0 - smoothstep(8.0, 26.0, length(vTerrainWorld.xz - vec2(-46.0, -4.0)));
+          float northN = 1.0 - smoothstep(8.0, 26.0, length(vTerrainWorld.xz - vec2(0.0, -58.0)));
+          float harborN = 1.0 - smoothstep(10.0, 30.0, length(vTerrainWorld.xz - vec2(74.0, 26.0)));
           float campN = 1.0 - smoothstep(14.0, 34.0, length(vTerrainWorld.xz * vec2(0.95, 0.78)));
-          float fMaskN = smoothstep(0.28, 0.76, clamp((1.0 - max(max(max(campN, southN), max(eastN, westN)), max(pondN, dojoN))) * 0.78 + (nMN - 0.45) * 0.85, 0.0, 1.0));
+          float fMaskN = smoothstep(0.28, 0.76, clamp((1.0 - max(max(max(campN, southN), max(eastN, westN)), max(max(northN, harborN), max(pondN, dojoN)))) * 0.78 + (nMN - 0.45) * 0.85, 0.0, 1.0));
 
           vec3 nMud = texture2D(normalMap, gUvN).xyz * 2.0 - 1.0;
           vec3 nFlr = texture2D(uFloorNor, gUvN * 0.92).xyz * 2.0 - 1.0;
@@ -351,7 +359,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
       if (py > maxAllowedY) return;
       const gx = Math.floor(px / cellSize);
       const gz = Math.floor(pz / cellSize);
-      const key = `${gx},${gz}`;
+      const key = ((gx + 2048) << 12) + (gz + 2048);
       let list = cells.get(key);
       if (!list) {
         list = [];
@@ -384,8 +392,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
       const idx = child.geometry.index;
       const count = idx ? idx.count : pos.count;
       const mw = child.matrixWorld;
+      const triCount = Math.floor(count / 3);
+      const triStride = triCount > 2400 ? Math.ceil(triCount / 1800) : 1;
+      const inc = 3 * triStride;
 
-      for (let i = 0; i < count; i += 3) {
+      for (let i = 0; i < count; i += inc) {
         const i0 = idx ? idx.getX(i) : i;
         const i1 = idx ? idx.getX(i + 1) : i + 1;
         const i2 = idx ? idx.getX(i + 2) : i + 2;
@@ -395,7 +406,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
         v.fromBufferAttribute(pos, i2).applyMatrix4(mw);
         if (a.y > maxAllowedY && b.y > maxAllowedY && v.y > maxAllowedY) continue;
         const maxEdge = Math.max(a.distanceTo(b), b.distanceTo(v), a.distanceTo(v));
-        const steps = Math.min(16, Math.max(1, Math.ceil(maxEdge / (cellSize * 0.45))));
+        const steps = Math.min(6, Math.max(1, Math.ceil(maxEdge / (cellSize * 0.55))));
         for (let ui = 0; ui <= steps; ui++) {
           const u = ui / steps;
           for (let vi = 0; vi <= steps - ui; vi++) {
@@ -412,7 +423,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     });
 
     for (const [key, bands] of cells.entries()) {
-      const [gx, gz] = key.split(',').map(Number);
+      const gx = (key >> 12) - 2048;
+      const gz = (key & 4095) - 2048;
       const minX = gx * cellSize + shrink;
       const maxX = (gx + 1) * cellSize - shrink;
       const minZ = gz * cellSize + shrink;
@@ -434,9 +446,9 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     return cells.size;
   }
 
-  // Main ground slab (-72..68 X, -48..70 Z for Sections 1, 2 & 3)
-  addBoxVisual(-72, 68, -2.0, 0, -48, 70, matGround, { tileSize: 3.4 });
-  addBoxVisual(-72.6, 68.6, -2.6, -2.0, -48.6, 70.6, matRim, { tileSize: 8, solid: false });
+  // Main ground slab (-112..108 X, -84..70 Z for Sections 1-6)
+  addBoxVisual(-112, 108, -2.0, 0, -84, 70, matGround, { tileSize: 3.4 });
+  addBoxVisual(-112.6, 108.6, -2.6, -2.0, -84.6, 70.6, matRim, { tileSize: 8, solid: false });
 
   // Helper: Medieval Stone Road segment with chiseled flanking stone curb borders
   function addStoneRoad(minX, maxX, minZ, maxZ, curbAxis = 'x', h = 0.055) {
@@ -471,19 +483,107 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
   mapGroup.add(plazaRim);
 
   // -------------------------------------------------------
-  // 2. REUSABLE GLB LOADER (Auto-grounds minY to target y)
+  // 2. GTA-STYLE STREAMING GLB LOADER (Concurrency pool + Cached sanitization + Sector culling)
   // -------------------------------------------------------
   const loader = new GLTFLoader();
   const modelCache = new Map();
+  const modelPriority = new Map();
+  const modelMetaCache = new WeakMap();
+  const fetchQueue = [];
+  const mountQueue = [];
+  const MAX_CONCURRENT_FETCHES = 6;
+  let activeFetches = 0;
+  let totalScheduledAssets = 0;
+  let mountedAssets = 0;
+  let inFlightLoads = 0;
+  let corePendingCount = 0;
 
-  function sanitizeModelMaterials(obj) {
-    obj.traverse((child) => {
+  // Spatial Sector Chunks & Detail Groups:
+  // Core/South chunks load at boot; outer chunks lazy-load only when player approaches within streamRadius!
+  const sectors = [
+    { name: 'center', x: 0, z: 4, streamRadius: Infinity, loaded: true, deferred: [], group: new THREE.Group() },
+    { name: 'south', x: 2, z: 48, streamRadius: Infinity, loaded: true, deferred: [], group: new THREE.Group() },
+    { name: 'east', x: 52, z: 0, streamRadius: 56, loaded: false, deferred: [], group: new THREE.Group() },
+    { name: 'west', x: -52, z: -4, streamRadius: 56, loaded: false, deferred: [], group: new THREE.Group() },
+    { name: 'north', x: 0, z: -60, streamRadius: 72, loaded: false, deferred: [], group: new THREE.Group() },
+    { name: 'harbor', x: 86, z: 32, streamRadius: 74, loaded: false, deferred: [], group: new THREE.Group() },
+    { name: 'onsen', x: -90, z: 12, streamRadius: 74, loaded: false, deferred: [], group: new THREE.Group() },
+  ];
+  for (const s of sectors) {
+    mapGroup.add(s.group);
+  }
+  function getNearestSectorObj(x, z) {
+    let best = sectors[0];
+    let bestD = Infinity;
+    for (let i = 0; i < sectors.length; i++) {
+      const s = sectors[i];
+      const d = (x - s.x) * (x - s.x) + (z - s.z) * (z - s.z);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+  function getNearestSector(x, z) {
+    return getNearestSectorObj(x, z).group;
+  }
+  function getTargetChunk(x, z) {
+    if (x * x + (z - 20) * (z - 20) <= 46 * 46) return sectors[0];
+    return getNearestSectorObj(x, z);
+  }
+
+  // 2 Pooled PointLight slots tracking nearest campfires/sanctuaries (3x cheaper fragment shading than 6 global lights)
+  const lightAnchors = [];
+  const pooledLights = [
+    new THREE.PointLight(0xff9b42, 0, 18, 1.4),
+    new THREE.PointLight(0xff9b42, 0, 18, 1.4),
+  ];
+  mapGroup.add(pooledLights[0], pooledLights[1]);
+  function registerLightAnchor(x, y, z, color, intensity, distance, decay) {
+    lightAnchors.push({ x, y, z, color, intensity, distance, decay });
+  }
+
+  function pumpFetchQueue() {
+    while (activeFetches < MAX_CONCURRENT_FETCHES && fetchQueue.length > 0) {
+      fetchQueue.sort((a, b) => (modelPriority.get(a.url) ?? 1e9) - (modelPriority.get(b.url) ?? 1e9));
+      const item = fetchQueue.shift();
+      activeFetches++;
+      loader
+        .loadAsync(item.url)
+        .then(item.resolve, item.reject)
+        .finally(() => {
+          activeFetches--;
+          pumpFetchQueue();
+        });
+    }
+  }
+
+  function loadModelCached(url, prioDistSq = 0) {
+    const prevPrio = modelPriority.get(url);
+    if (prevPrio === undefined || prioDistSq < prevPrio) {
+      modelPriority.set(url, prioDistSq);
+    }
+    if (!modelCache.has(url)) {
+      const p = new Promise((resolve, reject) => {
+        fetchQueue.push({ url, resolve, reject });
+        pumpFetchQueue();
+      });
+      modelCache.set(url, p);
+    }
+    return modelCache.get(url);
+  }
+
+  function sanitizeGltfOnce(gltf) {
+    let meta = modelMetaCache.get(gltf.scene);
+    if (meta) return meta;
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((child) => {
       if (!child.isMesh) return;
       if (/outline|_collider/i.test(child.name)) {
         child.visible = false;
         return;
       }
-      child.castShadow = true;
       child.receiveShadow = true;
       const mats = Array.isArray(child.material) ? child.material : [child.material];
       for (const mat of mats) {
@@ -499,28 +599,25 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
           mat.roughness = Math.max(mat.roughness ?? 0.72, 0.65);
         }
         if (mat.map) {
-          mat.map.anisotropy = maxAnisotropy;
+          mat.map.anisotropy = Math.min(4, maxAnisotropy);
         }
         mat.envMapIntensity = isTrueMetal ? 0.9 : 0.45;
         mat.needsUpdate = true;
       }
     });
+    const rawBox = new THREE.Box3().setFromObject(gltf.scene);
+    const rawH = Math.max(0.001, rawBox.max.y - rawBox.min.y);
+    meta = { rawH };
+    modelMetaCache.set(gltf.scene, meta);
+    return meta;
   }
 
-  async function placeGltfAsset(
-    url,
-    { x = 0, y = 0, z = 0, rotY = 0, scale = 1, targetHeight = null, collide = 'none', colliderScale = 0.88 } = {}
-  ) {
+  function finalizeMountJob(job) {
+    const { url, gltf, x, y, z, rotY, scale, targetHeight, collide, colliderScale, isCore, resolve } = job;
     try {
-      if (!modelCache.has(url)) {
-        modelCache.set(url, loader.loadAsync(url));
-      }
-      const gltf = await modelCache.get(url);
+      const { rawH } = sanitizeGltfOnce(gltf);
       const obj = gltf.scene.clone(true);
-      sanitizeModelMaterials(obj);
 
-      const tmpBox = new THREE.Box3().setFromObject(obj);
-      const rawH = Math.max(0.001, tmpBox.max.y - tmpBox.min.y);
       const s = targetHeight ? targetHeight / rawH : scale;
       obj.scale.setScalar(s);
       obj.rotation.y = rotY;
@@ -530,19 +627,33 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
       const worldBox = new THREE.Box3().setFromObject(obj);
       const cx = (worldBox.min.x + worldBox.max.x) * 0.5;
       const cz = (worldBox.min.z + worldBox.max.z) * 0.5;
-      obj.position.set(x - cx, y - worldBox.min.y, z - cz);
+      const dy = y - worldBox.min.y;
+      obj.position.set(x - cx, dy, z - cz);
       obj.updateMatrixWorld(true);
-      mapGroup.add(obj);
 
-      const finalBox = new THREE.Box3().setFromObject(obj);
+      const heightSpan = worldBox.max.y - worldBox.min.y;
+      const isFoliage = /Bush|Flower|fern|Lantern_01|diya|bucket|stool|pot|vase|basket|carpet|cushion/i.test(url);
+      const allowCast = heightSpan >= 1.25 && !isFoliage;
+      const isSmallDetail = heightSpan < 2.25 && !/Bridge|Dragon|Altar|Tabern|Door|Wall|Roof|Tree|rock_face/i.test(url);
+
+      const finalBox = new THREE.Box3(
+        new THREE.Vector3(worldBox.min.x + (x - cx), worldBox.min.y + dy, worldBox.min.z + (z - cz)),
+        new THREE.Vector3(worldBox.max.x + (x - cx), worldBox.max.y + dy, worldBox.max.z + (z - cz))
+      );
+
       obj.traverse((ch) => {
+        if (ch.isMesh) {
+          ch.castShadow = allowCast;
+          ch.receiveShadow = true;
+        }
         ch.matrixAutoUpdate = false;
         ch.updateMatrix();
       });
+      (isSmallDetail ? getNearestSector(x, z) : mapGroup).add(obj);
+
       if (collide === 'voxel') {
         registerMeshVoxelColliders(obj, 0.72, 0.04);
       } else if (collide === 'trunk') {
-        // Solidify trunk voxels + single lean canopy crown box (keeps collisions solid & FPS blazing)
         const trunkStamped = registerMeshVoxelColliders(obj, 0.52, -0.04, {
           materialRegex: /wood|trunk|bark/i,
           maxHeightOffset: 6.2,
@@ -568,29 +679,77 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
       } else {
         registerWorldBoxCollider(finalBox, collide, colliderScale);
       }
-      return obj;
+      resolve(obj);
     } catch (err) {
-      console.warn('Failed loading map asset:', url, err);
-      return null;
+      console.warn('Failed mounting map asset:', url, err);
+      resolve(null);
+    } finally {
+      mountedAssets++;
+      if (isCore) corePendingCount = Math.max(0, corePendingCount - 1);
     }
   }
 
-  async function placeMossBoulder(
-    rockNodeName,
-    { x = 0, y = 0, z = 0, rotY = 0, targetHeight = 2.0, collide = 'voxel', colliderScale = 0.86 } = {}
+  function flushMountQueue(budgetMs = 5.5) {
+    if (mountQueue.length === 0) return;
+    const t0 = performance.now();
+    if (mountQueue.length > 1) {
+      mountQueue.sort((a, b) => a.prioDistSq - b.prioDistSq);
+    }
+    while (mountQueue.length > 0) {
+      const job = mountQueue.shift();
+      finalizeMountJob(job);
+      if (performance.now() - t0 >= budgetMs) break;
+    }
+  }
+
+  function enqueueGltfLoad(url, opts, resolve) {
+    const { x = 0, y = 0, z = 0, rotY = 0, scale = 1, targetHeight = null, collide = 'none', colliderScale = 0.88 } = opts;
+    inFlightLoads++;
+    totalScheduledAssets++;
+    const prioDistSq = x * x + (z - 12) * (z - 12);
+    const isCore = prioDistSq <= 52 * 52;
+    if (isCore) corePendingCount++;
+    loadModelCached(url, prioDistSq)
+      .then((gltf) => {
+        inFlightLoads = Math.max(0, inFlightLoads - 1);
+        mountQueue.push({ url, gltf, x, y, z, rotY, scale, targetHeight, collide, colliderScale, prioDistSq, isCore, resolve });
+      })
+      .catch((err) => {
+        inFlightLoads = Math.max(0, inFlightLoads - 1);
+        mountedAssets++;
+        if (isCore) corePendingCount = Math.max(0, corePendingCount - 1);
+        console.warn('Failed loading map asset:', url, err);
+        resolve(null);
+      });
+  }
+
+  function placeGltfAsset(
+    url,
+    opts = {}
   ) {
+    const { x = 0, z = 0 } = opts;
+    const chunk = getTargetChunk(x, z);
+    return new Promise((resolve) => {
+      if (chunk.loaded) {
+        enqueueGltfLoad(url, opts, resolve);
+      } else {
+        chunk.deferred.push({ kind: 'gltf', url, opts, resolve });
+      }
+    });
+  }
+
+  async function mountMossBoulderNow(rockNodeName, opts) {
+    const { x = 0, y = 0, z = 0, rotY = 0, targetHeight = 2.0, collide = 'voxel', colliderScale = 0.86 } = opts;
     try {
       const url = rockNodeName.startsWith('rock_moss_set_02')
         ? '/models/rock_moss_set_02/rock_moss_set_02.gltf'
         : '/models/rock_moss_set_01/rock_moss_set_01.gltf';
-      if (!modelCache.has(url)) {
-        modelCache.set(url, loader.loadAsync(url));
-      }
-      const gltf = await modelCache.get(url);
+      const prioDistSq = x * x + (z - 12) * (z - 12);
+      const gltf = await loadModelCached(url, prioDistSq);
+      sanitizeGltfOnce(gltf);
       const srcNode = gltf.scene.getObjectByName(rockNodeName) || gltf.scene.children[0];
       if (!srcNode) return null;
       const obj = srcNode.clone(true);
-      sanitizeModelMaterials(obj);
 
       const tmpBox = new THREE.Box3().setFromObject(obj);
       const rawH = Math.max(0.001, tmpBox.max.y - tmpBox.min.y);
@@ -604,6 +763,10 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
       const cz = (worldBox.min.z + worldBox.max.z) * 0.5;
       obj.position.set(x - cx, y - worldBox.min.y, z - cz);
       obj.updateMatrixWorld(true);
+      obj.traverse((ch) => {
+        ch.matrixAutoUpdate = false;
+        ch.updateMatrix();
+      });
       mapGroup.add(obj);
 
       const finalBox = new THREE.Box3().setFromObject(obj);
@@ -616,6 +779,32 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     } catch (err) {
       console.warn('Failed loading moss boulder:', rockNodeName, err);
       return null;
+    }
+  }
+
+  function placeMossBoulder(rockNodeName, opts = {}) {
+    const { x = 0, z = 0 } = opts;
+    const chunk = getTargetChunk(x, z);
+    if (chunk.loaded) {
+      return mountMossBoulderNow(rockNodeName, opts);
+    }
+    return new Promise((resolve) => {
+      chunk.deferred.push({ kind: 'boulder', rockNodeName, opts, resolve });
+    });
+  }
+
+  function activateChunk(chunk) {
+    if (chunk.loaded) return;
+    chunk.loaded = true;
+    const list = chunk.deferred;
+    chunk.deferred = [];
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (item.kind === 'gltf') {
+        enqueueGltfLoad(item.url, item.opts, item.resolve);
+      } else if (item.kind === 'boulder') {
+        mountMossBoulderNow(item.rockNodeName, item.opts).then(item.resolve);
+      }
     }
   }
 
@@ -874,7 +1063,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     { url: '/models/world/Tree_02_Art.glb', x: 24, z: 14, rotY: 1.9, scale: 0.85 },
     { url: '/models/world/Tree_04_Art.glb', x: -27, z: -22, rotY: 0.8, scale: 0.9 },
     { url: '/models/world/Tree_03_Art.glb', x: 31, z: -22, rotY: 2.2, scale: 2.15 },
-    { url: '/models/world/Tree_02_Art.glb', x: 0, z: -38, rotY: 0.1, scale: 0.95 },
+    { url: '/models/world/Tree_02_Art.glb', x: -13.5, z: -39.5, rotY: 0.1, scale: 0.95 },
     { url: '/models/world/Tree_03_Art.glb', x: -30, z: 26, rotY: 1.3, scale: 2.15 },
     { url: '/models/world/Tree_01_Art.glb', x: 28, z: 24, rotY: 2.8, scale: 0.85 },
   ];
@@ -965,9 +1154,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
   emberCore.scale.set(1.2, 0.55, 1.2);
   emberCore.position.set(6.8, 0.16, 40.8);
   mapGroup.add(emberCore);
-  const campLight = new THREE.PointLight(0xff842b, 5.2, 14, 1.6);
-  campLight.position.set(6.8, 1.25, 40.8);
-  mapGroup.add(campLight);
+  registerLightAnchor(6.8, 1.25, 40.8, 0xff842b, 5.2, 14, 1.6);
 
   // Camp Tables, Stools, Buckets & Lanterns around Campfire
   placeGltfAsset('/models/wooden_table_02/wooden_table_02.gltf', { x: 4.5, y: 0, z: 38.2, rotY: 0.28, targetHeight: 0.78, collide: 'box', colliderScale: 0.9 });
@@ -1192,9 +1379,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
 
   // Secret Behind-the-Waterfall Grotto Shrine Cache (x = 53.5, z = -9.2, cleanly walkable from South grotto trail!)
   placeGltfAsset('/models/stone_fire_pit/stone_fire_pit.gltf', { x: 53.2, y: 0.22, z: -8.6, rotY: 0.4, targetHeight: 0.44, collide: 'box', colliderScale: 0.85 });
-  const grottoLight = new THREE.PointLight(0xffaa55, 4.4, 12, 1.5);
-  grottoLight.position.set(53.2, 2.2, -9.2);
-  mapGroup.add(grottoLight);
+  registerLightAnchor(53.2, 2.2, -9.2, 0xffaa55, 4.4, 12, 1.5);
   placeGltfAsset('/models/treasure_chest/treasure_chest.gltf', { x: 54.4, y: 0.22, z: -10.8, rotY: -Math.PI * 0.4, targetHeight: 0.68, collide: 'box', colliderScale: 0.9 });
 
   // Stepped Stone Cliff Ledges ascending cleanly to Upper Overlook (y = 5.2m) + Stone Wall-Run Buttress
@@ -1306,10 +1491,10 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
   placeGltfAsset('/models/chinese_console_table/chinese_console_table_1k.gltf', { x: -44.0, y: 1.82, z: -25.8, rotY: 0, targetHeight: 1.02, collide: 'box', colliderScale: 0.92 });
   placeGltfAsset('/models/brass_vase_01/brass_vase_01_1k.gltf', { x: -45.0, y: 2.84, z: -25.8, rotY: 0.2, targetHeight: 0.65, collide: 'box', colliderScale: 0.85 });
   placeGltfAsset('/models/brass_vase_01/brass_vase_01_1k.gltf', { x: -43.0, y: 2.84, z: -25.8, rotY: -0.4, targetHeight: 0.65, collide: 'box', colliderScale: 0.85 });
+  placeGltfAsset('/models/carved_wooden_elephant/carved_wooden_elephant_1k.gltf', { x: -46.8, y: 1.82, z: -26.2, rotY: 0.35, targetHeight: 0.92, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/chinese_cabinet/chinese_cabinet_1k.gltf', { x: -48.6, y: 1.82, z: -19.5, rotY: Math.PI * 0.5, targetHeight: 2.25, collide: 'box', colliderScale: 0.92 });
   placeGltfAsset('/models/chinese_chandelier/chinese_chandelier_1k.gltf', { x: -44.0, y: 3.72, z: -21.5, rotY: 0, targetHeight: 1.1 });
-  const templeLight = new THREE.PointLight(0xffb44c, 6.2, 20, 1.4);
-  templeLight.position.set(-44.0, 4.1, -22.2);
-  mapGroup.add(templeLight);
+  registerLightAnchor(-44.0, 4.1, -22.2, 0xffb44c, 6.2, 20, 1.4);
 
   for (const sx of [-1, 1]) {
     placeGltfAsset('/models/world/Drum.glb', { x: -44.0 + sx * 3.8, y: 1.82, z: -24.5, scale: 1.0, collide: 'box', colliderScale: 0.9 });
@@ -1374,15 +1559,16 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
   placeGltfAsset('/models/chinese_console_table/chinese_console_table_1k.gltf', { x: -58.4, y: 0.60, z: 13.0, rotY: Math.PI * 0.5, targetHeight: 0.92, collide: 'box', colliderScale: 0.92 });
   placeGltfAsset('/models/brass_vase_01/brass_vase_01_1k.gltf', { x: -58.4, y: 1.52, z: 13.0, rotY: 0.5, targetHeight: 0.62, collide: 'box', colliderScale: 0.85 });
   placeGltfAsset('/models/chinese_chandelier/chinese_chandelier_1k.gltf', { x: -53.0, y: 3.45, z: 13.0, rotY: 0, targetHeight: 1.05 });
-  const dojoHallLight = new THREE.PointLight(0xff9b42, 6.0, 20, 1.35);
-  dojoHallLight.position.set(-53.0, 3.8, 13.0);
-  mapGroup.add(dojoHallLight);
+  registerLightAnchor(-53.0, 3.8, 13.0, 0xff9b42, 6.0, 20, 1.35);
 
   // North Interior Tea & Strategy Corner
   placeGltfAsset('/models/chinese_tea_table/chinese_tea_table_1k.gltf', { x: -55.2, y: 0.46, z: 7.4, rotY: 0.2, targetHeight: 0.68, collide: 'box', colliderScale: 0.9 });
   placeGltfAsset('/models/chinese_stool/chinese_stool_1k.gltf', { x: -56.6, y: 0.46, z: 7.4, rotY: Math.PI * 0.5, targetHeight: 0.62, collide: 'box', colliderScale: 0.88 });
   placeGltfAsset('/models/chinese_stool/chinese_stool_1k.gltf', { x: -53.8, y: 0.46, z: 7.4, rotY: -Math.PI * 0.5, targetHeight: 0.62, collide: 'box', colliderScale: 0.88 });
   placeGltfAsset('/models/world/Table01.glb', { x: -49.0, y: 0.46, z: 6.8, rotY: 0, scale: 1.15, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/antique_katana_01/antique_katana_01_1k.gltf', { x: -49.0, y: 1.36, z: 6.8, rotY: 0.4, targetHeight: 1.05 });
+  placeGltfAsset('/models/chinese_cabinet/chinese_cabinet_1k.gltf', { x: -59.5, y: 0.46, z: 6.2, rotY: Math.PI * 0.5, targetHeight: 2.25, collide: 'box', colliderScale: 0.92 });
+  placeGltfAsset('/models/chinese_armchair/chinese_armchair_1k.gltf', { x: -57.6, y: 0.60, z: 13.0, rotY: Math.PI * 0.5, targetHeight: 1.25, collide: 'box', colliderScale: 0.88 });
   placeGltfAsset('/models/antique_ceramic_vase_01/antique_ceramic_vase_01_1k.gltf', { x: -46.8, y: 0.46, z: 6.5, rotY: 0.3, targetHeight: 0.72, collide: 'box', colliderScale: 0.85 });
 
   // South Interior Disciples Kneeling Row, Taiko Drum & Training Crates
@@ -1486,7 +1672,388 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
   }
 
   // -------------------------------------------------------
-  // 11. 6 SHRINE PARKOUR BEACONS & 7 PRACTICE TARGETS
+  // 10D. SECTION 4 — NORTH SACRED MOUNTAIN RIDGE, CLIFF FORTRESS & SKY SANCTUARY (x = -46 -> +46, z = -38 -> -82)
+  // -------------------------------------------------------
+  // 1) Mountain Causeway & Flanking Defile Cliffs connecting Zen Sanctuary Peak (z = -35.8) -> Fortress Gatehouse
+  addBoxVisual(-2.4, 2.4, 0, 1.1, -38.8, -35.8, matStoneBlock, { tileSize: 2.2, solid: true });
+  addStoneRoad(-2.0, 2.0, -54.8, -38.8, 'x', 0.055);
+  placeArchGate(0, -45.5, 0, 1.06); // North Mountain Pass Torii Gate
+  placeStandingLantern(-3.2, 0, -41.5, { url: '/models/world/OutterLamp.glb', armDir: 1, postH: 2.85 });
+  placeStandingLantern(3.2, 0, -41.5, { url: '/models/world/OutterLamp.glb', armDir: -1, postH: 2.85 });
+  placeStandingLantern(-3.4, 0, -51.8, { url: '/models/world/Lamp04.glb', armDir: 1, postH: 2.75 });
+  placeStandingLantern(3.4, 0, -51.8, { url: '/models/world/Lamp04.glb', armDir: -1, postH: 2.75 });
+
+  // Towering Sculpted Defile Cliffs & Mountain Boulders framing the Fortress Approach (all solid!)
+  placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: -16.5, y: -0.35, z: -47.5, rotY: 0.42, targetHeight: 6.0, collide: 'voxel' });
+  placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: 16.5, y: -0.35, z: -47.5, rotY: -0.42, targetHeight: 6.0, collide: 'voxel' });
+  placeGltfAsset('/models/boulder_01/boulder_01_1k.gltf', { x: -9.5, y: -0.25, z: -42.5, rotY: 0.8, targetHeight: 2.5, collide: 'voxel' });
+  placeGltfAsset('/models/boulder_01/boulder_01_1k.gltf', { x: 9.8, y: -0.25, z: -43.0, rotY: -1.2, targetHeight: 2.6, collide: 'voxel' });
+
+  // 2) GRAND NORTHERN CLIFF FORTRESS BASTION (x = -22..+22, z = -56.5..-53.5)
+  // Left & Right Stone Curtain Walls (y = 0..4.4m) + Timber Rampart Walkways + Fence01 Parapets
+  for (const [minX, maxX] of [[-17.2, -3.4], [3.4, 17.2]]) {
+    addBoxVisual(minX, maxX, 0, 4.4, -56.6, -53.4, matStoneBlock, { tileSize: 2.8, solid: true });
+    addBoxVisual(minX - 0.15, maxX + 0.15, 4.4, 4.7, -56.8, -53.2, matDarkWood, { tileSize: 2.4, solid: true });
+    const midX = (minX + maxX) * 0.5;
+    placeGltfAsset('/models/world/Fence01.glb', { x: midX, y: 4.7, z: -53.4, rotY: 0, scale: 1.0, collide: 'box', colliderScale: 0.9 });
+  }
+  // Overhead Stone Gatehouse Bridge spanning cleanly across open center archway (x = -3.4..+3.4, y = 4.2..5.8m)
+  addBoxVisual(-3.6, 3.6, 4.15, 4.7, -56.8, -53.2, matDarkWood, { tileSize: 2.2, solid: true });
+  addBoxVisual(-3.4, 3.4, 4.7, 5.85, -56.6, -53.4, matStoneBlock, { tileSize: 2.4, solid: true });
+  placeGltfAsset('/models/world/Banner.glb', { x: -4.2, y: 1.8, z: -53.1, rotY: 0, targetHeight: 2.8, collide: 'box', colliderScale: 0.35 });
+  placeGltfAsset('/models/world/Banner.glb', { x: 4.2, y: 1.8, z: -53.1, rotY: 0, targetHeight: 2.8, collide: 'box', colliderScale: 0.35 });
+
+  // Heavy Iron-Bound Oak Castle Doors pinned wide open inward on Fortress Gatehouse jambs!
+  placeGltfAsset('/models/large_castle_door/large_castle_door_1k.gltf', { x: -2.9, y: 0, z: -57.2, rotY: 1.15, targetHeight: 4.0, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/large_castle_door/large_castle_door_1k.gltf', { x: 2.9, y: 0, z: -57.2, rotY: -1.15, targetHeight: 4.0, collide: 'box', colliderScale: 0.9 });
+
+  // Corner Fortress Watch Towers (x = -19.5 & +19.5, z = -55.0, y = 6.2m + Climbable Roof.glb!)
+  for (const tx of [-19.5, 19.5]) {
+    addBoxVisual(tx - 3.0, tx + 3.0, 0, 6.0, -58.0, -52.0, matStoneBlock, { tileSize: 2.8, solid: true });
+    addBoxVisual(tx - 3.2, tx + 3.2, 6.0, 6.25, -58.2, -51.8, matDarkWood, { tileSize: 2.4, solid: true });
+    placeGltfAsset('/models/world/Roof.glb', { x: tx, y: 6.25, z: -55.0, rotY: 0, scale: 0.21 });
+    addColliderBox(tx, 6.25, -55.0, 8.2, 1.4, 8.0);
+    addColliderBox(tx, 7.65, -55.0, 5.2, 1.9, 5.0);
+    addColliderBox(tx, 9.55, -55.0, 2.6, 2.2, 2.5);
+    placeStandingLantern(tx, 6.25, -52.6, { url: '/models/world/Lamp02.glb', armDir: tx > 0 ? -1 : 1, postH: 2.35 });
+  }
+
+  // Stepped Inner Courtyard Ramps climbing onto 4.7m Fortress Battlements (East & West inside courtyard!)
+  for (const sx of [-15.2, 15.2]) {
+    addBoxVisual(sx - 1.5, sx + 1.5, 0, 1.55, -62.5, -59.8, matStoneBlock, { tileSize: 2.0, solid: true });
+    addBoxVisual(sx - 1.5, sx + 1.5, 0, 3.10, -59.8, -57.2, matStoneBlock, { tileSize: 2.0, solid: true });
+  }
+
+  // 3) INNER WARLORD COURTYARD & NORTHERN SHOGUN THRONE SANCTUARY (x = -16..+16, z = -76..-57)
+  addBoxVisual(-14.5, 14.5, 0, 0.055, -72.0, -56.6, matCobbleRoad, { tileSize: 2.6, solid: false });
+  addStoneRoad(-2.0, 2.0, -66.0, -54.8, 'x', 0.06);
+
+  // Shogun's Northern Throne Pavilion (x = -7.0..+7.0, y = 0..1.45, z = -75.5..-67.5)
+  addBoxVisual(-7.2, 7.2, 0, 1.45, -75.5, -67.5, matStoneBlock, { tileSize: 2.8, solid: true });
+  placeGltfAsset('/models/world/RoomFloor.glb', { x: 0, y: 1.40, z: -71.5, rotY: Math.PI * 0.5, scale: 0.72 });
+  placeGltfAsset('/models/world/Carpet01.glb', { x: 0, y: 1.50, z: -70.6, rotY: 0, scale: 0.58 });
+  placeGltfAsset('/models/world/EntranceStairs.glb', { x: 0, y: 0, z: -65.8, rotY: 0, scale: 0.85 });
+  colliders.push({
+    type: 'ramp',
+    minX: -1.8,
+    maxX: 1.8,
+    minZ: -67.8,
+    maxZ: -64.2,
+    yStart: 0,
+    yEnd: 1.45,
+    axis: 'z',
+    dir: -1,
+    thickness: 0.35,
+  });
+  for (const [cx, cz] of [[-5.6, -68.4], [5.6, -68.4], [-5.6, -74.6], [5.6, -74.6]]) {
+    placeGltfAsset('/models/world/ColumnBase.glb', { x: cx, y: 1.45, z: cz, targetHeight: 0.18 });
+    placeGltfAsset('/models/world/Column.glb', { x: cx, y: 1.45, z: cz, targetHeight: 3.15, collide: 'box', colliderScale: 0.72 });
+  }
+  addBoxVisual(-6.2, 6.2, 4.45, 4.78, -75.0, -68.0, matDarkWood, { tileSize: 2.5, solid: true });
+  placeGltfAsset('/models/world/Roof.glb', { x: 0, y: 4.75, z: -71.5, rotY: 0, scale: 0.33 });
+  addColliderBox(0, 4.75, -71.5, 13.0, 1.8, 12.6);
+  addColliderBox(0, 6.55, -71.5, 8.2, 2.2, 8.0);
+  addColliderBox(0, 8.75, -71.5, 3.8, 2.4, 3.6);
+
+  // Throne Pavilion Interior: Dragon Crest, Shogun Console, Brass Urns, Folding Screen, Chandelier & Taiko Drums
+  placeGltfAsset('/models/world/Dragon.glb', { x: 0, y: 1.45, z: -73.8, rotY: 0, targetHeight: 2.35, collide: 'voxel' });
+  placeGltfAsset('/models/chinese_console_table/chinese_console_table_1k.gltf', { x: 0, y: 1.45, z: -71.8, rotY: 0, targetHeight: 0.96, collide: 'box', colliderScale: 0.92 });
+  placeGltfAsset('/models/brass_vase_01/brass_vase_01_1k.gltf', { x: -0.9, y: 2.41, z: -71.8, rotY: 0.3, targetHeight: 0.62, collide: 'box', colliderScale: 0.85 });
+  placeGltfAsset('/models/brass_vase_01/brass_vase_01_1k.gltf', { x: 0.9, y: 2.41, z: -71.8, rotY: -0.3, targetHeight: 0.62, collide: 'box', colliderScale: 0.85 });
+  placeGltfAsset('/models/chinese_chandelier/chinese_chandelier_1k.gltf', { x: 0, y: 3.48, z: -70.4, rotY: 0, targetHeight: 1.0 });
+  registerLightAnchor(0, 3.8, -70.8, 0xffa43c, 5.8, 18, 1.4);
+  placeGltfAsset('/models/world/Drum.glb', { x: -3.8, y: 1.45, z: -71.2, scale: 1.0, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/world/Drum.glb', { x: 3.8, y: 1.45, z: -71.2, scale: 1.0, collide: 'box', colliderScale: 0.9 });
+
+  // Inner Courtyard War-Supplies, Brazier Campfire, Cart & Benches
+  placeGltfAsset('/models/stone_fire_pit/stone_fire_pit.gltf', { x: -7.5, y: 0, z: -61.5, rotY: 0.3, targetHeight: 0.48, collide: 'box', colliderScale: 0.85 });
+  registerLightAnchor(-7.5, 1.3, -61.5, 0xff7e24, 4.8, 14, 1.6);
+  placeGltfAsset('/models/world/Cart.glb', { x: 9.2, y: 0, z: -61.0, rotY: -0.8, targetHeight: 1.85, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/wooden_crate_01/wooden_crate_01.gltf', { x: 10.6, y: 0, z: -65.5, rotY: 0.25, targetHeight: 0.9, collide: 'box', colliderScale: 0.92 });
+  placeGltfAsset('/models/wooden_crate_02/wooden_crate_02.gltf', { x: -10.8, y: 0, z: -65.5, rotY: -0.3, targetHeight: 0.88, collide: 'box', colliderScale: 0.92 });
+  placeGltfAsset('/models/treasure_chest/treasure_chest.gltf', { x: -10.4, y: 0, z: -67.2, rotY: 0.45, targetHeight: 0.68, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/world/Barrel.glb', { x: 11.8, y: 0, z: -66.0, scale: 1.0, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', { x: -7.2, y: 0, z: -63.8, rotY: 0.4, targetHeight: 0.9, collide: 'box', colliderScale: 0.9 });
+
+  // 4) Northern Alpine Cliffs, Ridge Boulders, Bamboo, Ferns & Sakura Trees (solid colliders!)
+  for (const [rx, ry, rz, rotY, h] of [
+    [-25.5, -0.35, -62.0, 0.9, 6.2],
+    [25.5, -0.35, -62.0, -0.9, 6.2],
+    [-16.0, -0.35, -77.5, 0.3, 6.4],
+    [16.0, -0.35, -77.5, -0.3, 6.4],
+    [0.0, -0.35, -79.5, 1.5, 6.8],
+  ]) {
+    placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: rx, y: ry, z: rz, rotY, targetHeight: h, collide: 'voxel' });
+  }
+  for (const [bx, by, bz, rotY, h] of [
+    [-24.0, -0.25, -48.0, 0.4, 2.8],
+    [24.0, -0.25, -48.0, 2.1, 2.8],
+    [-10.5, -0.22, -76.5, 1.1, 2.4],
+    [10.5, -0.22, -76.5, -1.1, 2.4],
+  ]) {
+    placeGltfAsset('/models/boulder_01/boulder_01_1k.gltf', { x: bx, y: by, z: bz, rotY, targetHeight: h, collide: 'voxel' });
+  }
+  for (const [bx, bz, cnt, h] of [
+    [-26.0, -56.0, 5, 7.2], [26.0, -56.0, 5, 7.2], [-22.5, -70.0, 6, 7.5], [22.5, -70.0, 6, 7.5],
+  ]) {
+    addBambooCluster(bx, bz, cnt, 0.85, h);
+  }
+  for (const [fx, fz, ry, h] of [
+    [-6.5, -43.5, 0.3, 0.95], [6.5, -43.5, 1.5, 0.95], [-13.5, -59.5, 2.1, 0.9], [13.5, -59.5, 0.6, 0.9],
+  ]) {
+    placeGltfAsset('/models/fern_02/fern_02.gltf', { x: fx, y: 0, z: fz, rotY: ry, targetHeight: h });
+  }
+  for (const t of [
+    { url: '/models/world/Tree_01_Art.glb', x: -29.5, z: -68.0, rotY: 0.4, scale: 0.95 },
+    { url: '/models/world/Tree_04_Art.glb', x: 29.5, z: -68.0, rotY: 2.2, scale: 0.92 },
+    { url: '/models/world/Tree_03_Art.glb', x: -8.5, z: -79.0, rotY: 1.1, scale: 2.15 },
+    { url: '/models/world/Tree_02_Art.glb', x: 9.0, z: -79.0, rotY: 2.7, scale: 0.95 },
+  ]) {
+    placeGltfAsset(t.url, { x: t.x, y: 0, z: t.z, rotY: t.rotY, scale: t.scale, collide: 'trunk' });
+  }
+
+  // -------------------------------------------------------
+  // 10E. OUTER VALLEY RING TRAILS & WOODLAND CORNERS (Connecting SW, SE, NE & NW Sectors)
+  // -------------------------------------------------------
+  // 1) Southwest Dojo <-> War-Camp Woodland Trail (x = -46..-16, z = +26..+54)
+  for (const [rx, rz, ang] of [[-41, 29, 0.72], [-35, 35, 0.72], [-29, 41, 0.72], [-23, 47, 0.72]]) {
+    const stepStone = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 4.4), matCobbleRoad);
+    stepStone.position.set(rx, 0.03, rz);
+    stepStone.rotation.y = ang;
+    stepStone.receiveShadow = true;
+    stepStone.matrixAutoUpdate = false;
+    stepStone.updateMatrix();
+    mapGroup.add(stepStone);
+  }
+  placeGltfAsset('/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', { x: -37.5, y: 0, z: 36.8, rotY: 2.3, targetHeight: 0.9, collide: 'box', colliderScale: 0.9 });
+  placeStandingLantern(-33.5, 0, 32.5, { url: '/models/world/OutterLamp.glb', armDir: 1, postH: 2.7 });
+  placeStandingLantern(-26.5, 0, 44.5, { url: '/models/world/Lamp04.glb', armDir: -1, postH: 2.65 });
+  addBambooCluster(-46.5, 34.0, 5, 0.85, 7.2);
+  addBambooCluster(-39.0, 46.5, 5, 0.85, 6.8);
+  addBambooCluster(-30.5, 55.5, 5, 0.85, 7.0);
+  placeMossBoulder('rock_moss_set_02_rock10', { x: -45.0, y: -0.28, z: 48.0, rotY: 1.2, targetHeight: 2.8, collide: 'voxel' });
+  placeGltfAsset('/models/tree_stump_01/tree_stump_01.gltf', { x: -34.0, y: 0, z: 44.0, rotY: 0.7, targetHeight: 1.1, collide: 'voxel' });
+  placeGltfAsset('/models/world/Tree_01_Art.glb', { x: -50.0, y: 0, z: 42.0, rotY: 0.5, scale: 0.92, collide: 'trunk' });
+  placeGltfAsset('/models/world/Tree_04_Art.glb', { x: -38.0, y: 0, z: 58.0, rotY: 1.9, scale: 0.9, collide: 'trunk' });
+
+  // 2) Southeast River Ford <-> Supply Pavilion Rest Outpost (x = +22..+50, z = +26..+52)
+  for (const [rx, rz, ang] of [[42, 27, -0.78], [36, 33, -0.78], [30, 39, -0.78], [24, 44, -0.78]]) {
+    const stepStone = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 4.4), matCobbleRoad);
+    stepStone.position.set(rx, 0.03, rz);
+    stepStone.rotation.y = ang;
+    stepStone.receiveShadow = true;
+    stepStone.matrixAutoUpdate = false;
+    stepStone.updateMatrix();
+    mapGroup.add(stepStone);
+  }
+  placeGltfAsset('/models/world/WoodPlatform.glb', { x: 35.5, y: 0, z: 41.0, rotY: 0.65, scale: 1.0, collide: 'box', colliderScale: 0.94 });
+  placeGltfAsset('/models/wooden_crate_01/wooden_crate_01.gltf', { x: 35.0, y: 0.17, z: 40.5, rotY: 0.4, targetHeight: 0.88, collide: 'box', colliderScale: 0.92 });
+  placeGltfAsset('/models/world/Barrel.glb', { x: 36.4, y: 0.17, z: 41.5, scale: 1.0, collide: 'box', colliderScale: 0.9 });
+  placeStandingLantern(32.0, 0, 34.5, { url: '/models/world/OutterLamp.glb', armDir: -1, postH: 2.7 });
+  placeMossBoulder('rock_moss_set_01_rock04', { x: 46.5, y: -0.30, z: 38.0, rotY: 0.8, targetHeight: 2.6, collide: 'voxel' });
+  placeGltfAsset('/models/boulder_01/boulder_01_1k.gltf', { x: 41.0, y: -0.22, z: 49.0, rotY: 1.6, targetHeight: 2.2, collide: 'voxel' });
+  placeGltfAsset('/models/fern_02/fern_02.gltf', { x: 38.5, y: 0, z: 36.5, rotY: 0.9, targetHeight: 0.95 });
+  placeGltfAsset('/models/world/Tree_02_Art.glb', { x: 48.0, y: 0, z: 48.0, rotY: 2.4, scale: 0.92, collide: 'trunk' });
+
+  // 3) Northeast Alpine Mountain Ridge (x = +28..+60, z = -72..-24)
+  placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: 44.0, y: -0.35, z: -42.0, rotY: -0.65, targetHeight: 6.2, collide: 'voxel' });
+  placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: 36.0, y: -0.35, z: -56.0, rotY: -1.1, targetHeight: 5.8, collide: 'voxel' });
+  placeGltfAsset('/models/boulder_01/boulder_01_1k.gltf', { x: 38.0, y: -0.25, z: -30.0, rotY: 0.5, targetHeight: 2.6, collide: 'voxel' });
+  placeStandingLantern(34.5, 0, -35.5, { url: '/models/world/Lamp04.glb', armDir: -1, postH: 2.7 });
+  placeStandingLantern(28.5, 0, -47.5, { url: '/models/world/Lamp04.glb', armDir: -1, postH: 2.7 });
+  placeGltfAsset('/models/world/Tree_02_Art.glb', { x: 52.0, y: 0, z: -36.0, rotY: 0.3, scale: 0.95, collide: 'trunk' });
+  placeGltfAsset('/models/world/Tree_04_Art.glb', { x: 45.0, y: 0, z: -64.0, rotY: 1.5, scale: 0.95, collide: 'trunk' });
+
+  // 4) Northwest Bamboo Sanctuary Link (x = -60..-24, z = -72..-34)
+  placeArchGate(-32.0, -46.0, -0.68, 0.96); // Forest Shrine Torii Link
+  placeStandingLantern(-28.5, 0, -40.5, { url: '/models/world/OutterLamp.glb', armDir: 1, postH: 2.7 });
+  addBambooCluster(-42.0, -48.0, 5, 0.85, 7.2);
+  addBambooCluster(-49.0, -56.0, 6, 0.85, 7.5);
+  addBambooCluster(-36.5, -60.0, 5, 0.85, 7.0);
+  placeGltfAsset('/models/boulder_01/boulder_01_1k.gltf', { x: -46.0, y: -0.25, z: -43.5, rotY: 0.9, targetHeight: 2.5, collide: 'voxel' });
+  placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: -55.0, y: -0.35, z: -65.0, rotY: 0.85, targetHeight: 6.0, collide: 'voxel' });
+  placeGltfAsset('/models/world/Tree_01_Art.glb', { x: -60.0, y: 0, z: -48.0, rotY: 1.2, scale: 0.95, collide: 'trunk' });
+
+  // -------------------------------------------------------
+  // 10F. SECTION 5 — EAST COASTAL HARBOR QUAY, CORSAIR WAR-JUNK BOAT & ISLAND SHRINE (x = +64 -> +106, z = -18 -> +62)
+  // -------------------------------------------------------
+  // Harbor Avenue connecting East River Bank -> Harbor Stone Quay & Pavilions
+  addStoneRoad(51.4, 65.0, 15.6, 18.8, 'z', 0.055);
+  addStoneRoad(63.2, 66.2, 18.8, 38.0, 'x', 0.055);
+  addBoxVisual(64.5, 68.0, 0, 0.48, 12.0, 44.0, matStoneBlock, { tileSize: 2.6, solid: true }); // Harbor Stone Quay Promenade
+
+  // Sparkling Eastern Samurai Bay & Harbor Cove Water Basin (animated Fresnel matWater!)
+  const harborBayWater = new THREE.Mesh(new THREE.PlaneGeometry(38.5, 78.0), matWater);
+  harborBayWater.rotation.x = -Math.PI * 0.5;
+  harborBayWater.position.set(86.8, 0.04, 23.0);
+  harborBayWater.receiveShadow = true;
+  harborBayWater.matrixAutoUpdate = false;
+  harborBayWater.updateMatrix();
+  mapGroup.add(harborBayWater);
+
+  // Harbor Master's Quay Pavilion & Armory (x = 57.5..64.5, z = 24..34)
+  addBoxVisual(57.2, 64.5, 0, 0.48, 24.0, 34.0, matStoneBlock, { tileSize: 2.4, solid: true });
+  placeGltfAsset('/models/world/RoomFloor.glb', { x: 60.8, y: 0.42, z: 29.0, rotY: 0, scale: 0.46 });
+  for (const [cx, cz] of [[58.0, 24.8], [63.8, 24.8], [58.0, 33.2], [63.8, 33.2]]) {
+    placeGltfAsset('/models/world/ColumnBase.glb', { x: cx, y: 0.48, z: cz, targetHeight: 0.16 });
+    placeGltfAsset('/models/world/Column.glb', { x: cx, y: 0.48, z: cz, targetHeight: 2.85, collide: 'box', colliderScale: 0.72 });
+  }
+  addBoxVisual(57.6, 64.1, 3.25, 3.5, 24.4, 33.6, matDarkWood, { tileSize: 2.4, solid: true });
+  placeGltfAsset('/models/world/Roof.glb', { x: 60.8, y: 3.45, z: 29.0, rotY: 0, scale: 0.24 });
+  addColliderBox(60.8, 3.45, 29.0, 9.2, 1.5, 8.8);
+  addColliderBox(60.8, 4.95, 29.0, 5.2, 1.8, 5.0);
+  // Ladder leaning cleanly onto Harbor Pavilion Roof for quick rooftop sniper access!
+  placeGltfAsset('/models/wooden_ladder_02/wooden_ladder_02_1k.gltf', { x: 56.6, y: 0.48, z: 29.0, rotY: Math.PI * 0.5, targetHeight: 3.25, collide: 'box', colliderScale: 0.85 });
+
+  // Harbormaster Interior & Quay Supply Props (newly downloaded CC0 assets!)
+  placeGltfAsset('/models/chinese_cabinet/chinese_cabinet_1k.gltf', { x: 58.6, y: 0.48, z: 26.8, rotY: Math.PI * 0.5, targetHeight: 2.1, collide: 'box', colliderScale: 0.92 });
+  placeGltfAsset('/models/chinese_armchair/chinese_armchair_1k.gltf', { x: 59.2, y: 0.48, z: 30.8, rotY: Math.PI * 0.4, targetHeight: 1.25, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/wooden_table_02/wooden_table_02.gltf', { x: 61.5, y: 0.48, z: 29.0, rotY: 0.1, targetHeight: 0.78, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/antique_katana_01/antique_katana_01_1k.gltf', { x: 61.5, y: 1.26, z: 29.0, rotY: 0.3, targetHeight: 1.0 });
+  placeGltfAsset('/models/Lantern_01/Lantern_01_1k.gltf', { x: 61.8, y: 1.26, z: 28.4, targetHeight: 0.42 });
+  placeGltfAsset('/models/barrel_stove/barrel_stove_1k.gltf', { x: 65.8, y: 0.48, z: 23.2, rotY: 0.5, targetHeight: 0.92, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/wicker_basket_01/wicker_basket_01_1k.gltf', { x: 66.4, y: 0.48, z: 32.5, rotY: 0.7, targetHeight: 0.42, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/wooden_barrels_01/wooden_barrels_01_1k.gltf', { x: 66.2, y: 0.48, z: 34.8, rotY: -0.4, targetHeight: 0.95, collide: 'box', colliderScale: 0.92 });
+  placeGltfAsset('/models/cannon_01/cannon_01_1k.gltf', { x: 66.4, y: 0.48, z: 18.0, rotY: Math.PI * 0.5, targetHeight: 1.05, collide: 'box', colliderScale: 0.9 });
+
+  // Grand Timber Harbor Wharf Pier extending into the Bay (x = 68.0..81.5, z = 25.0..29.6)
+  addBoxVisual(68.0, 81.5, 0.30, 0.48, 25.0, 29.6, matDarkWood, { tileSize: 2.2, solid: true });
+  placeGltfAsset('/models/modular_wooden_pier/modular_wooden_pier_1k.gltf', { x: 72.5, y: -3.15, z: 27.3, rotY: Math.PI * 0.5, targetHeight: 5.2 });
+  placeGltfAsset('/models/modular_wooden_pier/modular_wooden_pier_1k.gltf', { x: 78.2, y: -3.15, z: 27.3, rotY: Math.PI * 0.5, targetHeight: 5.2 });
+  placeStandingLantern(70.0, 0.48, 25.3, { url: '/models/world/Lamp04.glb', armDir: 1, postH: 2.4 });
+  placeStandingLantern(78.5, 0.48, 25.3, { url: '/models/world/Lamp04.glb', armDir: 1, postH: 2.4 });
+  placeGltfAsset('/models/wooden_barrels_01/wooden_barrels_01_1k.gltf', { x: 74.5, y: 0.48, z: 28.6, rotY: 0.2, targetHeight: 0.92, collide: 'box', colliderScale: 0.92 });
+  placeGltfAsset('/models/wicker_basket_01/wicker_basket_01_1k.gltf', { x: 75.8, y: 0.48, z: 28.8, rotY: 1.1, targetHeight: 0.42, collide: 'box', colliderScale: 0.9 });
+
+  // Boarding Ramp & Moored Crimson Samurai War-Junk Ship (x = 83.2..94.8, z = 20.0..38.8)
+  addBoxVisual(80.8, 83.5, 0.45, 0.85, 26.2, 28.6, matDarkWood, { tileSize: 1.6, solid: false });
+  colliders.push({ type: 'ramp', minX: 80.8, maxX: 83.5, minZ: 26.2, maxZ: 28.6, yStart: 0.48, yEnd: 1.15, axis: 'x', dir: 1, thickness: 0.3 });
+  // Main Ship Hull & Deck (y = 1.15m) + Raised Aft Poop Castle Deck (z = 33.2..38.6, y = 2.35m)
+  addBoxVisual(83.2, 94.8, 0.05, 1.15, 21.5, 38.6, matDarkWood, { tileSize: 2.6, solid: true });
+  addBoxVisual(84.2, 93.8, 1.15, 2.35, 33.2, 38.4, matCrimsonWood, { tileSize: 2.4, solid: true });
+  addBoxVisual(87.2, 90.8, 0.25, 1.15, 17.5, 21.5, matDarkWood, { tileSize: 2.0, solid: true }); // Fore prow
+  // Ship Gunwale Railings (leaving East/West boarding gap clear!)
+  addColliderBox(83.4, 1.15, 23.8, 0.4, 0.85, 4.4);
+  addColliderBox(83.4, 1.15, 33.8, 0.4, 0.85, 9.2);
+  addColliderBox(94.6, 1.15, 30.0, 0.4, 0.85, 16.5);
+  // Central Mainmast, Crow's-Nest Overlook Platform & Crimson War Sail
+  addBoxVisual(88.6, 89.4, 1.15, 9.8, 28.6, 29.4, matDarkWood, { tileSize: 2.0, solid: true });
+  addBoxVisual(87.4, 90.6, 5.8, 6.15, 27.4, 30.6, matCrimsonWood, { tileSize: 1.8, solid: true }); // Crow's Nest
+  placeGltfAsset('/models/world/Banner.glb', { x: 89.0, y: 4.5, z: 28.2, rotY: 0, targetHeight: 4.2 });
+  placeGltfAsset('/models/world/Dragon.glb', { x: 89.0, y: 1.15, z: 18.4, rotY: Math.PI, targetHeight: 2.4, collide: 'voxel' }); // Golden Dragon Prow Figurehead!
+  // War-Junk Deck Cannons, Cargo & Lanterns
+  placeGltfAsset('/models/cannon_01/cannon_01_1k.gltf', { x: 84.8, y: 1.15, z: 25.0, rotY: -Math.PI * 0.5, targetHeight: 1.0, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/cannon_01/cannon_01_1k.gltf', { x: 84.8, y: 1.15, z: 31.8, rotY: -Math.PI * 0.5, targetHeight: 1.0, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/wooden_barrels_01/wooden_barrels_01_1k.gltf', { x: 92.6, y: 1.15, z: 24.5, rotY: 0.5, targetHeight: 0.95, collide: 'box', colliderScale: 0.92 });
+  placeGltfAsset('/models/treasure_chest/treasure_chest.gltf', { x: 89.0, y: 2.35, z: 37.2, rotY: Math.PI, targetHeight: 0.72, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/Lantern_01/Lantern_01_1k.gltf', { x: 84.6, y: 2.35, z: 33.6, targetHeight: 0.48 });
+  placeGltfAsset('/models/wooden_ladder_02/wooden_ladder_02_1k.gltf', { x: 88.2, y: 1.15, z: 32.8, rotY: 0, targetHeight: 1.35, collide: 'box', colliderScale: 0.85 });
+
+  // Sea-Stack Stepping Stones & Coastal Corsair Island Shrine (x = 74..100, z = 44..58)
+  for (const [sx, sz, h] of [[72.5, 42.5, 0.95], [77.5, 45.5, 1.15], [82.0, 48.0, 1.45]]) {
+    placeGltfAsset('/models/boulder_01/boulder_01_1k.gltf', { x: sx, y: -0.25, z: sz, rotY: sx * 0.4, targetHeight: h, collide: 'voxel' });
+  }
+  placeGltfAsset('/models/dead_tree_trunk/dead_tree_trunk_1k.gltf', { x: 75.0, y: 0.05, z: 44.0, rotY: 0.55, targetHeight: 0.75, collide: 'box', colliderScale: 0.9 });
+  addBoxVisual(87.0, 97.0, 0, 3.4, 48.0, 56.5, matStoneBlock, { tileSize: 2.8, solid: true }); // Coastal Island Cliff Pad
+  addBoxVisual(84.2, 87.2, 0, 1.85, 49.5, 53.5, matStoneBlock, { tileSize: 2.2, solid: true }); // Climb step onto Cliff Island
+  placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: 99.5, y: -0.35, z: 52.0, rotY: -1.4, targetHeight: 6.2, collide: 'voxel' });
+  placeGltfAsset('/models/carved_wooden_elephant/carved_wooden_elephant_1k.gltf', { x: 92.0, y: 3.4, z: 54.5, rotY: Math.PI, targetHeight: 1.05, collide: 'box', colliderScale: 0.9 });
+  placeStandingLantern(88.2, 3.4, 49.2, { url: '/models/world/Lamp02.glb', armDir: 1, postH: 2.4 });
+  placeGltfAsset('/models/fern_02/fern_02.gltf', { x: 94.5, y: 3.4, z: 49.5, rotY: 0.6, targetHeight: 0.95 });
+
+  // -------------------------------------------------------
+  // 10.6 SECTION 6 — WEST MOUNTAIN ONSEN VILLAGE, TEA MARKET & CANYON BRIDGE (x = -112..-72)
+  // -------------------------------------------------------
+  // Causeway Road extending West past the Dojo & Temple
+  addStoneRoad(-84, -62, 3.6, 8.4, 'z', 0.055);
+  placeArchGate(-74.5, 6.0, Math.PI * 0.5, 1.05);
+  placeStandingLantern(-72.0, 0, 2.3, { url: '/models/world/Lamp02.glb', armDir: -1, postH: 2.5 });
+  placeStandingLantern(-72.0, 0, 9.7, { url: '/models/world/Lamp02.glb', armDir: 1, postH: 2.5 });
+
+  // Emerald Geothermal Onsen Hot-Spring Pool (x = -101..-79, z = -27..-5)
+  const onsenWater = new THREE.Mesh(new THREE.PlaneGeometry(22.0, 22.0), matWater);
+  onsenWater.rotation.x = -Math.PI / 2;
+  onsenWater.position.set(-90.0, 0.14, -16.0);
+  onsenWater.receiveShadow = true;
+  onsenWater.matrixAutoUpdate = false;
+  onsenWater.updateMatrix();
+  mapGroup.add(onsenWater);
+
+  // Mossy rock rim framing the Onsen (keeping South & East bathing entrances open)
+  placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: -104.5, y: -0.4, z: -22.0, rotY: 0.85, targetHeight: 5.4, collide: 'voxel' });
+  placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: -91.5, y: -0.4, z: -31.5, rotY: 1.55, targetHeight: 5.0, collide: 'voxel' });
+  placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: -104.0, y: -0.35, z: -6.0, rotY: 0.2, targetHeight: 4.1, collide: 'voxel' });
+  for (const [bx, bz, h] of [[-78.5, -26.5, 1.5], [-84.5, -28.0, 1.3], [-98.5, -27.5, 1.6], [-102.0, -14.0, 1.4]]) {
+    placeGltfAsset('/models/boulder_01/boulder_01_1k.gltf', { x: bx, y: -0.25, z: bz, rotY: bx * 0.3, targetHeight: h, collide: 'voxel' });
+  }
+
+  // Cedar Bathing Deck & Onsen Island Sanctuary
+  addBoxVisual(-82.2, -77.5, 0, 0.36, -20.5, -11.5, matDarkWood, { tileSize: 2.2, solid: true });
+  placeGltfAsset('/models/wooden_bucket_02/wooden_bucket_02_1k.gltf', { x: -79.2, y: 0.36, z: -13.2, targetHeight: 0.42, collide: 'box', colliderScale: 0.85 });
+  placeGltfAsset('/models/wooden_stool_01/wooden_stool_01_1k.gltf', { x: -79.6, y: 0.36, z: -18.4, rotY: 0.4, targetHeight: 0.44, collide: 'box', colliderScale: 0.85 });
+  placeGltfAsset('/models/brass_diya_lantern/brass_diya_lantern_1k.gltf', { x: -81.4, y: 0.36, z: -12.4, targetHeight: 0.34 });
+  addBoxVisual(-92.8, -87.2, 0, 0.65, -18.8, -13.2, matStoneBlock, { tileSize: 2.2, solid: true });
+  placeGltfAsset('/models/world/BellStructure.glb', { x: -90.0, y: 0.65, z: -16.0, rotY: 0, targetHeight: 4.1, collide: 'voxel' });
+  for (const [sx, sz, sUrl] of [
+    [-84.8, -16.0, '/models/world/Stone01.glb'],
+    [-84.4, -10.5, '/models/world/Stone03.glb'],
+    [-90.0, -9.2, '/models/world/Stone04.glb'],
+  ]) {
+    placeGltfAsset(sUrl, { x: sx, y: -0.08, z: sz, rotY: sx * 0.3, scale: 0.72, collide: 'box', colliderScale: 0.9 });
+  }
+
+  // Ninja Tea Market & Weapons Stall (x = -100..-76, z = 4..26)
+  addBoxVisual(-100.0, -76.0, 0, 0.06, 4.0, 26.0, matCobbleRoad, { tileSize: 2.4, solid: false });
+  placeGltfAsset('/models/world/Tabern.glb', { x: -93.5, y: 0.06, z: 14.5, rotY: Math.PI * 0.5, targetHeight: 5.8, collide: 'voxel' });
+  addBoxVisual(-82.5, -77.0, 0, 0.34, 15.0, 22.0, matDarkWood, { tileSize: 2.2, solid: true });
+  addBoxVisual(-82.8, -76.7, 3.15, 3.65, 14.8, 22.2, matDarkWood, { tileSize: 2.2, solid: true });
+  placeGltfAsset('/models/world/Roof.glb', { x: -79.75, y: 3.15, z: 18.5, rotY: Math.PI * 0.5, scale: 0.75 });
+  for (const [px, pz] of [[-82.1, 15.4], [-77.4, 15.4], [-82.1, 21.6], [-77.4, 21.6]]) {
+    addBoxVisual(px - 0.16, px + 0.16, 0.34, 3.15, pz - 0.16, pz + 0.16, matDarkWood, { tileSize: 1.5, solid: true });
+  }
+  placeGltfAsset('/models/chinese_sofa/chinese_sofa_1k.gltf', { x: -93.5, y: 0.06, z: 22.2, rotY: Math.PI, targetHeight: 0.92, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/chinese_commode/chinese_commode_1k.gltf', { x: -85.5, y: 0.06, z: 24.5, rotY: Math.PI, targetHeight: 1.85, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/antique_katana_01/antique_katana_01_1k.gltf', { x: -78.8, y: 0.34, z: 18.5, rotY: 0.7, targetHeight: 1.05, collide: 'box', colliderScale: 0.85 });
+  placeGltfAsset('/models/wine_barrel_01/wine_barrel_01_1k.gltf', { x: -77.8, y: 0.06, z: 12.2, targetHeight: 0.9, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/wooden_barrels_01/wooden_barrels_01_1k.gltf', { x: -76.5, y: 0.06, z: 12.6, rotY: 0.4, targetHeight: 0.95, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/barrel_stove/barrel_stove_1k.gltf', { x: -83.8, y: 0.06, z: 13.8, targetHeight: 0.95, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/ceramic_pot/ceramic_pot_1k.gltf', { x: -81.0, y: 0.34, z: 16.5, targetHeight: 0.42, collide: 'box', colliderScale: 0.85 });
+  placeGltfAsset('/models/ceramic_vase_03/ceramic_vase_03_1k.gltf', { x: -81.4, y: 0.34, z: 20.4, targetHeight: 0.45 });
+  placeGltfAsset('/models/brass_diya_lantern/brass_diya_lantern_1k.gltf', { x: -78.5, y: 0.34, z: 20.6, targetHeight: 0.32 });
+  placeGltfAsset('/models/wooden_ladder_02/wooden_ladder_02_1k.gltf', { x: -82.8, y: 0.06, z: 18.5, rotY: Math.PI * 0.5, targetHeight: 3.1, collide: 'box', colliderScale: 0.82 });
+  placeStandingLantern(-87.0, 0.06, 6.2, { url: '/models/world/Lamp01.glb', armDir: 1, postH: 2.6 });
+  placeStandingLantern(-96.0, 0.06, 20.5, { url: '/models/world/Lamp01.glb', armDir: -1, postH: 2.6 });
+
+  // South Canyon Stream, Wooden Bridge Crossing & Cliffside Overlook (x = -108..-68, z = 31..60)
+  const canyonWater = new THREE.Mesh(new THREE.PlaneGeometry(38.0, 11.0), matWater);
+  canyonWater.rotation.x = -Math.PI / 2;
+  canyonWater.position.set(-88.0, 0.14, 37.5);
+  canyonWater.receiveShadow = true;
+  canyonWater.matrixAutoUpdate = false;
+  canyonWater.updateMatrix();
+  mapGroup.add(canyonWater);
+
+  placeGltfAsset('/models/world/Bridge01.glb', { x: -86.0, y: 0, z: 37.5, rotY: Math.PI * 0.5, scale: 0.48 });
+  addColliderBox(-86.0, 0.0, 31.3, 3.2, 0.48, 2.2);
+  addColliderBox(-86.0, 0.4, 33.4, 3.2, 0.62, 2.4);
+  addColliderBox(-86.0, 0.92, 37.5, 3.2, 0.32, 6.2);
+  addColliderBox(-86.0, 0.4, 41.6, 3.2, 0.62, 2.4);
+  addColliderBox(-86.0, 0.0, 43.7, 3.2, 0.48, 2.2);
+  addStoneRoad(-87.8, -84.2, 26.0, 31.0, 'x', 0.055);
+  addStoneRoad(-87.8, -84.2, 44.0, 50.0, 'x', 0.055);
+
+  // West Canyon Overlook Terrace & Cliffs
+  addBoxVisual(-94.0, -82.0, 0, 2.8, 49.0, 58.0, matStoneBlock, { tileSize: 2.8, solid: true });
+  addBoxVisual(-82.2, -79.2, 0, 1.48, 51.0, 55.5, matStoneBlock, { tileSize: 2.2, solid: true });
+  placeGltfAsset('/models/rock_face_01/rock_face_01_1k.gltf', { x: -102.0, y: -0.35, z: 53.0, rotY: 1.1, targetHeight: 6.2, collide: 'voxel' });
+  placeGltfAsset('/models/dead_tree_trunk_02/dead_tree_trunk_02_1k.gltf', { x: -73.0, y: 0.0, z: 45.5, rotY: 0.65, targetHeight: 1.05, collide: 'box', colliderScale: 0.9 });
+  placeStandingLantern(-84.0, 2.8, 50.2, { url: '/models/world/Lamp03.glb', armDir: -1, postH: 2.4 });
+  placeGltfAsset('/models/world/Tree_03_Art.glb', { x: -103.5, y: 0, z: 27.5, rotY: 1.1, scale: 2.15, collide: 'tree' });
+  placeGltfAsset('/models/world/Tree_02_Art.glb', { x: -72.0, y: 0, z: 26.5, rotY: -0.4, scale: 1.85, collide: 'tree' });
+  placeGltfAsset('/models/world/Tree_03_Art.glb', { x: -99.0, y: 0, z: 59.0, rotY: 2.2, scale: 2.15, collide: 'tree' });
+
+  // -------------------------------------------------------
+  // 11. 14 SHRINE VALLEY BEACONS & 17 PRACTICE TARGETS
   // -------------------------------------------------------
   const beaconSpecs = [
     { id: 1, x: 0.0, y: 1.82, z: -18.5, label: 'Shogun Dragon Altar' },
@@ -1495,6 +2062,14 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     { id: 4, x: 19.5, y: 3.7, z: -8.0, label: 'East Boulder Overlook' },
     { id: 5, x: -19.5, y: 4.05, z: 23.0, label: 'Southwest Watchtower' },
     { id: 6, x: 0.0, y: 2.15, z: -33.2, label: 'Zen Sanctuary Peak' },
+    { id: 7, x: 15.5, y: 0.41, z: 45.0, label: 'South War-Camp Gatehouse' },
+    { id: 8, x: 58.5, y: 5.2, z: -13.0, label: 'East Waterfall Overlook' },
+    { id: 9, x: -44.0, y: 1.83, z: -22.2, label: 'Grand Pagoda Temple' },
+    { id: 10, x: -19.5, y: 6.25, z: -55.0, label: 'North Fortress Watchtower' },
+    { id: 11, x: 89.0, y: 2.35, z: 35.5, label: 'Corsair War-Junk Deck' },
+    { id: 12, x: 92.0, y: 3.4, z: 52.0, label: 'Coastal Island Shrine' },
+    { id: 13, x: -90.0, y: 0.65, z: -16.0, label: 'Onsen Island Shrine' },
+    { id: 14, x: -88.0, y: 2.8, z: 53.5, label: 'West Canyon Overlook' },
   ];
 
   const poleGeom = new THREE.CylinderGeometry(0.08, 0.09, 2.5, 14);
@@ -1560,6 +2135,12 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     { x: 56.2, y: 5.2, z: -9.5 },
     { x: -52.5, y: 0.46, z: 13.0 },
     { x: -44.0, y: 5.22, z: -14.8 },
+    { x: 0.0, y: 5.85, z: -55.0 },
+    { x: 19.5, y: 6.25, z: -55.0 },
+    { x: 89.0, y: 1.15, z: 22.8 },
+    { x: 94.5, y: 3.4, z: 54.5 },
+    { x: -97.5, y: 0.06, z: 18.0 },
+    { x: -91.5, y: 2.8, z: 55.5 },
   ];
   const standGeom = new THREE.CylinderGeometry(0.12, 0.18, 0.85, 10);
   const coreGeom = new THREE.OctahedronGeometry(0.42, 0);
@@ -1600,13 +2181,71 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     { minX: 16.0, maxX: 26.0, minZ: 2.5, maxZ: 10.5, surfaceY: 0.14, currentX: 0, currentZ: 0 },
     { minX: 45.2, maxX: 48.0, minZ: -12.0, maxZ: -6.4, surfaceY: 0.22, currentX: -2.4, currentZ: 0.6 },
     { minX: 34.8, maxX: 47.4, minZ: -17.0, maxZ: 26.0, surfaceY: 0.14, currentX: 0, currentZ: 1.05 },
+    { minX: 67.5, maxX: 106.0, minZ: -16.0, maxZ: 62.0, surfaceY: 0.14, currentX: 0.35, currentZ: 0.45 },
+    { minX: -101.0, maxX: -79.0, minZ: -27.0, maxZ: -5.0, surfaceY: 0.14, currentX: 0.18, currentZ: -0.15 },
+    { minX: -107.0, maxX: -69.0, minZ: 32.0, maxZ: 43.0, surfaceY: 0.14, currentX: -0.95, currentZ: 0 },
   ];
 
-  function update(dt) {
+  let cullTimer = 0;
+
+  function update(dt, focusX = 0, focusZ = 22) {
+    flushMountQueue(inQueueBudgetMs());
     waterUniforms.uWaterTime.value += dt;
     wfTex.offset.y -= dt * 1.45;
     const pulse = 1.0 + Math.sin(waterUniforms.uWaterTime.value * 4.2) * 0.06;
     splashMist.scale.set(pulse, pulse, 1);
+
+    // Every 0.2s update GTA-style sector detail visibility & 2 nearest pooled PointLights
+    cullTimer -= dt;
+    if (cullTimer <= 0) {
+      cullTimer = 0.2;
+      for (let i = 0; i < sectors.length; i++) {
+        const s = sectors[i];
+        const dx = focusX - s.x;
+        const dz = focusZ - s.z;
+        const distSq = dx * dx + dz * dz;
+        if (!s.loaded && distSq <= s.streamRadius * s.streamRadius) {
+          activateChunk(s);
+        }
+        s.group.visible = distSq <= 78 * 78;
+      }
+      // Assign 2 pooled PointLights to closest active light anchors
+      let b0 = null;
+      let d0 = Infinity;
+      let b1 = null;
+      let d1 = Infinity;
+      for (let i = 0; i < lightAnchors.length; i++) {
+        const a = lightAnchors[i];
+        const d = (focusX - a.x) * (focusX - a.x) + (focusZ - a.z) * (focusZ - a.z);
+        if (d < d0) {
+          d1 = d0;
+          b1 = b0;
+          d0 = d;
+          b0 = a;
+        } else if (d < d1) {
+          d1 = d;
+          b1 = a;
+        }
+      }
+      const pairs = [b0, b1];
+      for (let i = 0; i < 2; i++) {
+        const L = pooledLights[i];
+        const A = pairs[i];
+        if (A && (i === 0 ? d0 : d1) <= 46 * 46) {
+          L.position.set(A.x, A.y, A.z);
+          L.color.setHex(A.color);
+          L.intensity = A.intensity;
+          L.distance = A.distance;
+          L.decay = A.decay;
+        } else {
+          L.intensity = 0;
+        }
+      }
+    }
+  }
+
+  function inQueueBudgetMs() {
+    return mountQueue.length > 60 ? 6.5 : 4.5;
   }
 
   return {
@@ -1617,6 +2256,28 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     targets,
     placeGltfAsset,
     update,
+    getPendingLoadCount: () => inFlightLoads + mountQueue.length,
+    getStreamProgress: () => {
+      const total = Math.max(1, totalScheduledAssets);
+      const pending = inFlightLoads + mountQueue.length;
+      const pct = Math.min(100, Math.round(((total - pending) / total) * 100));
+      let loadedChunks = 0;
+      let deferredAssets = 0;
+      for (let i = 0; i < sectors.length; i++) {
+        if (sectors[i].loaded) loadedChunks++;
+        else deferredAssets += sectors[i].deferred.length;
+      }
+      return {
+        total,
+        mounted: mountedAssets,
+        pending,
+        corePending: corePendingCount,
+        pct,
+        loadedChunks,
+        totalChunks: sectors.length,
+        deferredAssets,
+      };
+    },
     spawn: { x: 0, y: 0, z: 22, yaw: Math.PI },
     skyHex: 0x6b8ea0,
     fogHex: 0x6b8ea0,
