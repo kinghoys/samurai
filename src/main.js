@@ -93,6 +93,8 @@ const GREYBOX_SPAWN = { x: -14, y: 0, z: 16, yaw: Math.PI * 0.5 };
 const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 const greyboxMap = buildWorld(scene, maxAniso);
 const samuraiMap = buildSamuraiMap(scene, maxAniso, {
+  renderer,
+  camera,
   onColliderAdded(box) {
     if (mapReady && activeMapId === 'samurai') {
       colliders.push(box);
@@ -2341,8 +2343,9 @@ renderer.setAnimationLoop(() => {
   });
 
   // Step Sentinel bots (sword + bow combat), animated water/waterfall & GTA sector streaming
+  let chunkBusy = false;
   if (activeMapId === 'samurai') {
-    samuraiMap.update(realDt, rx, rz);
+    chunkBusy = samuraiMap.update(realDt, rx, rz, !inHomeScreen);
     const st = samuraiMap.getStreamProgress();
     if (!shadersPrewarmed && !shadersPrewarming && st.corePending === 0) {
       prewarmShaders();
@@ -2775,10 +2778,10 @@ renderer.setAnimationLoop(() => {
     camera.lookAt(camState.focus);
   }
 
-  // Keep directional shadow frustum texel-snapped & throttled (updates every 3rd frame or on movement)
+  // Keep directional shadow frustum texel-snapped & throttled (skips chunk mount frames to prevent hitch stacking)
   shadowTick = (shadowTick + 1) % 6;
   const shadowStride = inHomeScreen ? 6 : 3;
-  if (settings.shadows && shadowTick % shadowStride === 0) {
+  if (settings.shadows && !chunkBusy && shadowTick % shadowStride === 0) {
     const texelStep = 48 / 768;
     const sxSnap = Math.round(rx / texelStep) * texelStep;
     const sySnap = Math.round(ry / texelStep) * texelStep;

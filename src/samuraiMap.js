@@ -14,7 +14,7 @@ import { createGridTexture, createWorldBoxGeometry } from './textures.js';
  * - E (Southwest x=-19, z=23): 2-Tier Samurai Watchtower & Flank Wall-Run Panel
  * - F (Far North z=-33): Rear Zen Rock Sanctuary behind the Main Altar
  */
-export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = {}) {
+export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, renderer = null, camera = null } = {}) {
   const mapGroup = new THREE.Group();
   mapGroup.name = 'samurai-map';
   scene.add(mapGroup);
@@ -562,9 +562,39 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     return modelCache.get(url);
   }
 
+  const texUploadQueue = [];
+  const uploadedTexSet = new WeakSet();
+  const compiledSceneUrls = new Set();
+
+  function queueTexturesFromMeta(meta) {
+    if (!meta || !meta.textures || !renderer?.initTexture) return;
+    for (let i = 0; i < meta.textures.length; i++) {
+      const tex = meta.textures[i];
+      if (tex && !uploadedTexSet.has(tex)) {
+        uploadedTexSet.add(tex);
+        texUploadQueue.push(tex);
+      }
+    }
+  }
+
+  function flushTexUpload(maxPerFrame = 1) {
+    if (!renderer?.initTexture || texUploadQueue.length === 0) return false;
+    let uploaded = 0;
+    while (texUploadQueue.length > 0 && uploaded < maxPerFrame) {
+      const tex = texUploadQueue.shift();
+      try {
+        renderer.initTexture(tex);
+      } catch {}
+      uploaded++;
+    }
+    return uploaded > 0;
+  }
+
   function sanitizeGltfOnce(gltf) {
     let meta = modelMetaCache.get(gltf.scene);
     if (meta) return meta;
+    const textures = [];
+    const seenTex = new Set();
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((child) => {
       if (!child.isMesh) return;
@@ -586,6 +616,13 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
           mat.metalness = 0.04;
           mat.roughness = Math.max(mat.roughness ?? 0.72, 0.65);
         }
+        for (const tKey of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
+          const t = mat[tKey];
+          if (t && t.isTexture && !seenTex.has(t)) {
+            seenTex.add(t);
+            textures.push(t);
+          }
+        }
         if (mat.map) {
           mat.map.anisotropy = Math.min(4, maxAnisotropy);
         }
@@ -595,18 +632,18 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     });
     const rawBox = new THREE.Box3().setFromObject(gltf.scene);
     const rawH = Math.max(0.001, rawBox.max.y - rawBox.min.y);
-    meta = { rawH };
+    meta = { rawH, textures };
     modelMetaCache.set(gltf.scene, meta);
     return meta;
   }
 
-  function finalizeMountJob(job) {
+  function finalizeMountJob(job, isGameplay = false) {
     const { url, gltf, x, y, z, rotY, scale, targetHeight, collide, colliderScale, isCore, resolve } = job;
     try {
-      const { rawH } = sanitizeGltfOnce(gltf);
+      const meta = sanitizeGltfOnce(gltf);
       const obj = gltf.scene.clone(true);
 
-      const s = targetHeight ? targetHeight / rawH : scale;
+      const s = targetHeight ? targetHeight / meta.rawH : scale;
       obj.scale.setScalar(s);
       obj.rotation.y = rotY;
       obj.position.set(0, 0, 0);
@@ -637,7 +674,26 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
         ch.matrixAutoUpdate = false;
         ch.updateMatrix();
       });
+
+      const needsAsyncCompile = isGameplay && !compiledSceneUrls.has(url) && renderer?.compileAsync && camera;
+      if (needsAsyncCompile) {
+        obj.visible = false;
+      } else {
+        compiledSceneUrls.add(url);
+      }
       (isSmallDetail ? getNearestSector(x, z) : mapGroup).add(obj);
+
+      if (needsAsyncCompile) {
+        renderer
+          .compileAsync(obj, camera, scene)
+          .then(() => {
+            compiledSceneUrls.add(url);
+            obj.visible = true;
+          })
+          .catch(() => {
+            obj.visible = true;
+          });
+      }
 
       if (collide === 'voxel') {
         registerMeshVoxelColliders(obj, 0.72, 0.04);
@@ -677,17 +733,27 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     }
   }
 
-  function flushMountQueue(budgetMs = 5.5) {
-    if (mountQueue.length === 0) return;
+  function flushMountQueue(budgetMs = 5.5, isGameplay = false) {
+    if (mountQueue.length === 0) return false;
+    if (isGameplay && texUploadQueue.length > 0) return false;
     const t0 = performance.now();
     if (mountQueue.length > 1) {
       mountQueue.sort((a, b) => a.prioDistSq - b.prioDistSq);
     }
-    while (mountQueue.length > 0) {
-      const job = mountQueue.shift();
-      finalizeMountJob(job);
+    let mountedThisFrame = 0;
+    let voxelThisFrame = 0;
+    const maxItems = isGameplay ? 2 : 999;
+    while (mountQueue.length > 0 && mountedThisFrame < maxItems) {
+      const next = mountQueue[0];
+      const isVoxel = next.collide === 'voxel' || next.collide === 'trunk';
+      if (isGameplay && isVoxel && voxelThisFrame >= 1) break;
+      mountQueue.shift();
+      finalizeMountJob(next, isGameplay);
+      mountedThisFrame++;
+      if (isVoxel) voxelThisFrame++;
       if (performance.now() - t0 >= budgetMs) break;
     }
+    return mountedThisFrame > 0;
   }
 
   function enqueueGltfLoad(url, opts, resolve) {
@@ -700,6 +766,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     loadModelCached(url, prioDistSq)
       .then((gltf) => {
         inFlightLoads = Math.max(0, inFlightLoads - 1);
+        const meta = sanitizeGltfOnce(gltf);
+        queueTexturesFromMeta(meta);
         mountQueue.push({ url, gltf, x, y, z, rotY, scale, targetHeight, collide, colliderScale, prioDistSq, isCore, resolve });
       })
       .catch((err) => {
@@ -2199,8 +2267,9 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
 
   let cullTimer = 0;
 
-  function update(dt, focusX = 0, focusZ = 22) {
-    flushMountQueue(inQueueBudgetMs());
+  function update(dt, focusX = 0, focusZ = 22, isGameplay = false) {
+    const didTex = flushTexUpload(isGameplay ? 1 : 4);
+    const didMount = flushMountQueue(inQueueBudgetMs(isGameplay), isGameplay);
     waterUniforms.uWaterTime.value += dt;
     wfTex.offset.y -= dt * 1.45;
     const pulse = 1.0 + Math.sin(waterUniforms.uWaterTime.value * 4.2) * 0.06;
@@ -2253,9 +2322,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
         }
       }
     }
+    return didTex || didMount;
   }
 
-  function inQueueBudgetMs() {
+  function inQueueBudgetMs(isGameplay = false) {
+    if (isGameplay) return 1.8;
     return mountQueue.length > 60 ? 6.5 : 4.5;
   }
 
