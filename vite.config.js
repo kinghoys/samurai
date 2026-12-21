@@ -22,6 +22,18 @@ function multiplayerRelayPlugin() {
 
 export default defineConfig({
   plugins: [multiplayerRelayPlugin()],
+  build: {
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-three': ['three'],
+          'vendor-physics': ['cannon-es'],
+          'vendor-net': ['peerjs'],
+        },
+      },
+    },
+  },
   server: {
     host: true,
   },

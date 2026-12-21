@@ -144,26 +144,37 @@ function normalizeBowTemplate(sceneRoot) {
   return container;
 }
 
+const weaponLoader = new GLTFLoader();
+const loadingWeapons = new Set();
+
+export function ensureWeaponModel(key) {
+  if (!key || templateCache.has(key) || loadingWeapons.has(key)) return;
+  const url = MODEL_PATHS[key];
+  if (!url) return;
+  loadingWeapons.add(key);
+  weaponLoader
+    .loadAsync(url)
+    .then((gltf) => {
+      const normalized =
+        key === 'bow_golden'
+          ? normalizeBowTemplate(gltf.scene)
+          : normalizeWeaponTemplate(gltf.scene);
+      templateCache.set(key, normalized);
+      for (const fn of listeners) fn(key);
+    })
+    .catch((err) => {
+      console.warn(`Weapon model load failed (${key}):`, err);
+    })
+    .finally(() => {
+      loadingWeapons.delete(key);
+    });
+}
+
 export function preloadWeaponModels() {
   if (loadStarted) return;
   loadStarted = true;
-  const loader = new GLTFLoader();
-
-  for (const [key, url] of Object.entries(MODEL_PATHS)) {
-    loader
-      .loadAsync(url)
-      .then((gltf) => {
-        const normalized =
-          key === 'bow_golden'
-            ? normalizeBowTemplate(gltf.scene)
-            : normalizeWeaponTemplate(gltf.scene);
-        templateCache.set(key, normalized);
-        for (const fn of listeners) fn(key);
-      })
-      .catch((err) => {
-        console.warn(`Weapon model preload failed (${key}):`, err);
-      });
-  }
+  // Only preload starter Katana at boot so Vercel initial page load saves ~12 MB; other weapons stream on equip!
+  ensureWeaponModel('antique_katana_01');
 }
 
 export function onWeaponModelReady(fn) {
@@ -177,7 +188,10 @@ export function onWeaponModelReady(fn) {
  */
 export function buildDownloadedWeaponMesh(weapon, dir = 1) {
   const tmpl = templateCache.get(weapon.modelKey);
-  if (!tmpl) return null;
+  if (!tmpl) {
+    ensureWeaponModel(weapon.modelKey);
+    return null;
+  }
 
   const wrapper = new THREE.Group();
   const model = tmpl.clone(true);
@@ -226,6 +240,7 @@ export function buildMythicalBow(dir = 1) {
   });
 
   const downloadedBow = templateCache.get('bow_golden');
+  if (!downloadedBow) ensureWeaponModel('bow_golden');
   let tipY = 0.62;
   let tipZ = -0.14;
 
@@ -284,6 +299,7 @@ export function buildMythicalBow(dir = 1) {
   // Nocked arrow (uses downloaded Arrow.glb if loaded, accented with astral energy tip)
   const nockedArrow = new THREE.Group();
   const arrowTmpl = templateCache.get('arrow_glb');
+  if (!arrowTmpl) ensureWeaponModel('arrow_glb');
   if (arrowTmpl) {
     const aClone = arrowTmpl.clone(true);
     aClone.scale.setScalar(0.76);

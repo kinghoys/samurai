@@ -1,92 +1,20 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v5.1.19",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        0
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "wooden_ladder_02"
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "wooden_ladder_02",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "Cube.001",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "wooden_ladder_02_nor_gl",
-      "uri": "textures/wooden_ladder_02_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "wooden_ladder_02_diff",
-      "uri": "textures/wooden_ladder_02_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "wooden_ladder_02_metal-wooden_ladder_02_rough",
-      "uri": "textures/wooden_ladder_02_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 8268,
       "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
       "componentType": 5126,
-      "count": 4348,
+      "count": 2508,
       "max": [
         0.4524182677268982,
         1.7205641269683838,
@@ -97,63 +25,131 @@
         -0.0016156017081812024,
         -0.31211057305336
       ],
-      "type": "VEC3"
-    },
-    {
       "bufferView": 1,
-      "componentType": 5126,
-      "count": 4348,
-      "type": "VEC3"
+      "byteOffset": 0
     },
     {
-      "bufferView": 2,
+      "type": "VEC3",
       "componentType": 5126,
-      "count": 4348,
-      "type": "VEC2"
+      "count": 2508,
+      "bufferView": 1,
+      "byteOffset": 12
     },
     {
-      "bufferView": 3,
-      "componentType": 5123,
-      "count": 18378,
-      "type": "SCALAR"
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 2508,
+      "bufferView": 1,
+      "byteOffset": 24
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 52176,
       "byteOffset": 0,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 52176,
-      "byteOffset": 52176,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 34784,
-      "byteOffset": 104352,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 36756,
-      "byteOffset": 139136,
+      "byteLength": 16536,
       "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 16536,
+      "byteLength": 80256,
+      "byteStride": 32,
+      "target": 34962
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "wooden_ladder_02_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/wooden_ladder_02_nor_gl_1k.jpg"
+    },
+    {
+      "name": "wooden_ladder_02_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/wooden_ladder_02_diff_1k.jpg"
+    },
+    {
+      "name": "wooden_ladder_02_metal-wooden_ladder_02_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/wooden_ladder_02_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 175892,
-      "uri": "wooden_ladder_02.bin"
+      "uri": "wooden_ladder_02.bin",
+      "byteLength": 96792
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "wooden_ladder_02",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cube.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 1,
+            "NORMAL": 2,
+            "TEXCOORD_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "wooden_ladder_02",
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0
 }

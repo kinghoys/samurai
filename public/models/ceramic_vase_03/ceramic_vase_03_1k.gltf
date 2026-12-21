@@ -1,37 +1,122 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v1.6.16",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
+  "accessors": [
     {
-      "name": "Scene",
-      "nodes": [
-        0
-      ]
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 8400,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 2255,
+      "max": [
+        0.056028373539447784,
+        0.41432586312294006,
+        0.05606209859251976
+      ],
+      "min": [
+        -0.05602985993027687,
+        0.000024558439690736122,
+        -0.056027401238679886
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 2255,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 2255,
+      "bufferView": 1,
+      "byteOffset": 24
     }
   ],
-  "nodes": [
+  "bufferViews": [
     {
-      "mesh": 0,
-      "name": "ceramic_vase_03"
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 16800,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 16800,
+      "byteLength": 72160,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "ceramic_vase_03_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ceramic_vase_03_nor_gl_1k.jpg"
+    },
+    {
+      "name": "ceramic_vase_03_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ceramic_vase_03_diff_1k.jpg"
+    },
+    {
+      "name": "ceramic_vase_03_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ceramic_vase_03_rough_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "ceramic_vase_03.bin",
+      "byteLength": 88960
     }
   ],
   "materials": [
     {
       "name": "ceramic_vase_03",
-      "normalTexture": {
-        "index": 0
-      },
       "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
         "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
         "metallicRoughnessTexture": {
           "index": 2
         }
+      },
+      "normalTexture": {
+        "index": 1
       }
     }
   ],
@@ -41,115 +126,30 @@
       "primitives": [
         {
           "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
+            "POSITION": 1,
+            "NORMAL": 2,
+            "TEXCOORD_0": 3
           },
-          "indices": 3,
-          "material": 0
+          "mode": 4,
+          "material": 0,
+          "indices": 0
         }
       ]
     }
   ],
-  "textures": [
+  "nodes": [
     {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
+      "name": "ceramic_vase_03",
+      "mesh": 0
     }
   ],
-  "images": [
+  "scenes": [
     {
-      "mimeType": "image/jpeg",
-      "name": "ceramic_vase_03_nor_gl",
-      "uri": "textures/ceramic_vase_03_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "ceramic_vase_03_diff",
-      "uri": "textures/ceramic_vase_03_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "ceramic_vase_03_rough",
-      "uri": "textures/ceramic_vase_03_rough_1k.jpg"
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
     }
   ],
-  "accessors": [
-    {
-      "bufferView": 0,
-      "componentType": 5126,
-      "count": 7263,
-      "max": [
-        0.05611971765756607,
-        0.41439637541770935,
-        0.056119803339242935
-      ],
-      "min": [
-        -0.056120797991752625,
-        0.00002455843787174672,
-        -0.056119807064533234
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 1,
-      "componentType": 5126,
-      "count": 7263,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 2,
-      "componentType": 5126,
-      "count": 7263,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 3,
-      "componentType": 5123,
-      "count": 33408,
-      "type": "SCALAR"
-    }
-  ],
-  "bufferViews": [
-    {
-      "buffer": 0,
-      "byteLength": 87156,
-      "byteOffset": 0
-    },
-    {
-      "buffer": 0,
-      "byteLength": 87156,
-      "byteOffset": 87156
-    },
-    {
-      "buffer": 0,
-      "byteLength": 58104,
-      "byteOffset": 174312
-    },
-    {
-      "buffer": 0,
-      "byteLength": 66816,
-      "byteOffset": 232416
-    }
-  ],
-  "samplers": [
-    {
-      "magFilter": 9729,
-      "minFilter": 9987
-    }
-  ],
-  "buffers": [
-    {
-      "byteLength": 299232,
-      "uri": "ceramic_vase_03.bin"
-    }
-  ]
+  "scene": 0
 }

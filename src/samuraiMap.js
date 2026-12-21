@@ -91,11 +91,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
         float fbmTerrain(vec2 p) {
-          float s = 0.0;
-          s += 0.55 * vnoise(p);
-          s += 0.30 * vnoise(p * 2.13 + vec2(7.3, 1.9));
-          s += 0.15 * vnoise(p * 4.41 + vec2(2.7, 9.1));
-          return s;
+          return 0.65 * vnoise(p) + 0.35 * vnoise(p * 2.13 + vec2(7.3, 1.9));
         }`
       )
       .replace(
@@ -162,16 +158,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
         '#include <normal_fragment_maps>',
         `#ifdef USE_NORMALMAP_TANGENTSPACE
           vec2 gUvN = vTerrainWorld.xz * (1.0 / 3.4);
-          float nMN = fbmTerrain(vTerrainWorld.xz * 0.085);
-          float pondN = 1.0 - smoothstep(4.0, 14.0, length(vTerrainWorld.xz - vec2(21.0, 6.5)));
-          float dojoN = 1.0 - smoothstep(4.0, 14.0, length(vTerrainWorld.xz - vec2(-17.0, 4.0)));
-          float southN = 1.0 - smoothstep(6.0, 21.0, length(vTerrainWorld.xz - vec2(2.0, 46.0)));
-          float eastN = 1.0 - smoothstep(7.0, 23.0, length(vTerrainWorld.xz - vec2(44.0, 4.0)));
-          float westN = 1.0 - smoothstep(8.0, 26.0, length(vTerrainWorld.xz - vec2(-46.0, -4.0)));
-          float northN = 1.0 - smoothstep(8.0, 26.0, length(vTerrainWorld.xz - vec2(0.0, -58.0)));
-          float harborN = 1.0 - smoothstep(10.0, 30.0, length(vTerrainWorld.xz - vec2(74.0, 26.0)));
           float campN = 1.0 - smoothstep(14.0, 34.0, length(vTerrainWorld.xz * vec2(0.95, 0.78)));
-          float fMaskN = smoothstep(0.28, 0.76, clamp((1.0 - max(max(max(campN, southN), max(eastN, westN)), max(max(northN, harborN), max(pondN, dojoN)))) * 0.78 + (nMN - 0.45) * 0.85, 0.0, 1.0));
+          float fMaskN = smoothstep(0.28, 0.76, clamp((1.0 - campN) * 0.78, 0.0, 1.0));
 
           vec3 nMud = texture2D(normalMap, gUvN).xyz * 2.0 - 1.0;
           vec3 nFlr = texture2D(uFloorNor, gUvN * 0.92).xyz * 2.0 - 1.0;
@@ -824,24 +812,29 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     }
   }
 
+  // Instanced batches for 40+ standing lantern cedar posts, arms & stone footings (3 draw calls instead of 120)
+  const lanternPostMats = [];
+  const lanternArmMats = [];
+  const lanternFootMats = [];
+  const lDummy = new THREE.Object3D();
+
   // Helper: mount hanging paper lantern onto a grounded dark-cedar samurai lantern post
   function placeStandingLantern(x, baseY, z, { url = '/models/world/Lamp01.glb', armDir = 1, postH = 2.75 } = {}) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, postH, 0.16), matDarkWood);
-    post.position.set(x, baseY + postH * 0.5, z);
-    post.castShadow = true;
-    post.receiveShadow = true;
-    mapGroup.add(post);
+    lDummy.rotation.set(0, 0, 0);
+    lDummy.position.set(x, baseY + postH * 0.5, z);
+    lDummy.scale.set(0.16, postH, 0.16);
+    lDummy.updateMatrix();
+    lanternPostMats.push(lDummy.matrix.clone());
 
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.12, 0.12), matDarkWood);
-    arm.position.set(x + armDir * 0.28, baseY + postH - 0.12, z);
-    arm.castShadow = true;
-    mapGroup.add(arm);
+    lDummy.position.set(x + armDir * 0.28, baseY + postH - 0.12, z);
+    lDummy.scale.set(0.68, 0.12, 0.12);
+    lDummy.updateMatrix();
+    lanternArmMats.push(lDummy.matrix.clone());
 
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.46), matStoneBlock);
-    foot.position.set(x, baseY + 0.12, z);
-    foot.castShadow = true;
-    foot.receiveShadow = true;
-    mapGroup.add(foot);
+    lDummy.position.set(x, baseY + 0.12, z);
+    lDummy.scale.set(0.46, 0.24, 0.46);
+    lDummy.updateMatrix();
+    lanternFootMats.push(lDummy.matrix.clone());
 
     placeGltfAsset(url, { x: x + armDir * 0.48, y: baseY + postH - 1.55, z, targetHeight: 0.95, collide: 'box', colliderScale: 0.78 });
     addColliderBox(x, baseY, z, 0.48, postH, 0.48);
@@ -2185,6 +2178,24 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded } = 
     { minX: -101.0, maxX: -79.0, minZ: -27.0, maxZ: -5.0, surfaceY: 0.14, currentX: 0.18, currentZ: -0.15 },
     { minX: -107.0, maxX: -69.0, minZ: 32.0, maxZ: 43.0, surfaceY: 0.14, currentX: -0.95, currentZ: 0 },
   ];
+
+  // Finalize instanced lantern woodwork & stone bases into 3 total draw calls
+  if (lanternPostMats.length > 0) {
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const addBatch = (mats, material, castShadow) => {
+      const im = new THREE.InstancedMesh(unitBox, material, mats.length);
+      im.castShadow = castShadow;
+      im.receiveShadow = true;
+      for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+      im.instanceMatrix.needsUpdate = true;
+      im.matrixAutoUpdate = false;
+      im.updateMatrix();
+      mapGroup.add(im);
+    };
+    addBatch(lanternPostMats, matDarkWood, true);
+    addBatch(lanternArmMats, matDarkWood, false);
+    addBatch(lanternFootMats, matStoneBlock, false);
+  }
 
   let cullTimer = 0;
 

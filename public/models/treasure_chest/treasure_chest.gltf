@@ -1,9 +1,429 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v1.7.33",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 4266,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 3900,
+      "bufferView": 0,
+      "byteOffset": 8532
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 192,
+      "bufferView": 0,
+      "byteOffset": 16332
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 168,
+      "bufferView": 0,
+      "byteOffset": 16716
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 804,
+      "bufferView": 0,
+      "byteOffset": 17052
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1520,
+      "max": [
+        0.46265164017677307,
+        0.4061777591705322,
+        0.25519898533821106
+      ],
+      "min": [
+        -0.4626516103744507,
+        -0.017126424238085747,
+        -0.25585994124412537
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1520,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1520,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1389,
+      "max": [
+        0.44777366518974304,
+        0.19428811967372894,
+        0.5189130902290344
+      ],
+      "min": [
+        -0.44777360558509827,
+        -0.002374722622334957,
+        -0.00331105780787766
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1389,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1389,
+      "bufferView": 2,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 96,
+      "max": [
+        0.008192896842956543,
+        0.007220864295959473,
+        0.07900989800691605
+      ],
+      "min": [
+        -0.005105823278427124,
+        -0.07133547961711884,
+        -0.05254892632365227
+      ],
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 96,
+      "bufferView": 3,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 96,
+      "bufferView": 3,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 85,
+      "max": [
+        0.005105853080749512,
+        0.007220864295959473,
+        0.05254890024662018
+      ],
+      "min": [
+        -0.008101731538772583,
+        -0.07133547961711884,
+        -0.07900990545749664
+      ],
+      "bufferView": 4,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 85,
+      "bufferView": 4,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 85,
+      "bufferView": 4,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 295,
+      "max": [
+        0.04979875311255455,
+        0.0014294954016804695,
+        0.0038251876831054688
+      ],
+      "min": [
+        -0.04979875311255455,
+        -0.16032010316848755,
+        -0.005959630012512207
+      ],
+      "bufferView": 5,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 295,
+      "bufferView": 5,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 295,
+      "bufferView": 5,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 18660,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 18660,
+      "byteLength": 48640,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 67300,
+      "byteLength": 44448,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 111748,
+      "byteLength": 3072,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 114820,
+      "byteLength": 2720,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 117540,
+      "byteLength": 9440,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "treasure_chest_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/treasure_chest_nor_gl_1k.jpg"
+    },
+    {
+      "name": "treasure_chest_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/treasure_chest_diff_1k.jpg"
+    },
+    {
+      "name": "treasure_chest_metal-treasure_chest_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/treasure_chest_arm_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "treasure_chest.bin",
+      "byteLength": 126980
+    }
+  ],
+  "materials": [
+    {
+      "name": "treasure_chest",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Plane.020",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 5,
+            "NORMAL": 6,
+            "TEXCOORD_0": 7
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Plane.002",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 8,
+            "NORMAL": 9,
+            "TEXCOORD_0": 10
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 1
+        }
+      ]
+    },
+    {
+      "name": "Plane.005",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 11,
+            "NORMAL": 12,
+            "TEXCOORD_0": 13
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 2
+        }
+      ]
+    },
+    {
+      "name": "Plane.006",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 14,
+            "NORMAL": 15,
+            "TEXCOORD_0": 16
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 3
+        }
+      ]
+    },
+    {
+      "name": "Plane.007",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 17,
+            "NORMAL": 18,
+            "TEXCOORD_0": 19
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "treasure_chest_bottom",
+      "translation": [
+        0,
+        0.016473479568958282,
+        0
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "treasure_chest_lid",
+      "translation": [
+        0,
+        0.4205016791820526,
+        -0.2571077048778534
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "treasure_chest_handle_left",
+      "translation": [
+        -0.4682048559188843,
+        0.29400762915611267,
+        0
+      ],
+      "mesh": 2
+    },
+    {
+      "name": "treasure_chest_handle_right",
+      "translation": [
+        0.4682046175003052,
+        0.29400762915611267,
+        0
+      ],
+      "mesh": 3
+    },
+    {
+      "name": "treasure_chest_lock",
+      "translation": [
+        0,
+        0.4223257601261139,
+        0.25776776671409607
+      ],
+      "mesh": 4
+    }
+  ],
   "scenes": [
     {
       "name": "Scene",
@@ -16,457 +436,5 @@
       ]
     }
   ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "treasure_chest_bottom",
-      "translation": [
-        0,
-        0.016473479568958282,
-        0
-      ]
-    },
-    {
-      "mesh": 1,
-      "name": "treasure_chest_lid",
-      "translation": [
-        0,
-        0.4205016791820526,
-        -0.2571077048778534
-      ]
-    },
-    {
-      "mesh": 2,
-      "name": "treasure_chest_handle_left",
-      "translation": [
-        -0.4682048559188843,
-        0.29400762915611267,
-        0
-      ]
-    },
-    {
-      "mesh": 3,
-      "name": "treasure_chest_handle_right",
-      "translation": [
-        0.4682046175003052,
-        0.29400762915611267,
-        0
-      ]
-    },
-    {
-      "mesh": 4,
-      "name": "treasure_chest_lock",
-      "translation": [
-        0,
-        0.4223257601261139,
-        0.25776776671409607
-      ]
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "treasure_chest",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "Plane.020",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Plane.002",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 4,
-            "NORMAL": 5,
-            "TEXCOORD_0": 6
-          },
-          "indices": 7,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Plane.005",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 8,
-            "NORMAL": 9,
-            "TEXCOORD_0": 10
-          },
-          "indices": 11,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Plane.006",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 12,
-            "NORMAL": 13,
-            "TEXCOORD_0": 14
-          },
-          "indices": 15,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Plane.007",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 16,
-            "NORMAL": 17,
-            "TEXCOORD_0": 18
-          },
-          "indices": 19,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "treasure_chest_nor_gl",
-      "uri": "textures/treasure_chest_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "treasure_chest_diff",
-      "uri": "textures/treasure_chest_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "treasure_chest_metal-treasure_chest_rough",
-      "uri": "textures/treasure_chest_arm_1k.jpg"
-    }
-  ],
-  "accessors": [
-    {
-      "bufferView": 0,
-      "componentType": 5126,
-      "count": 33978,
-      "max": [
-        0.47951826453208923,
-        0.4075026214122772,
-        0.2553035020828247
-      ],
-      "min": [
-        -0.47951826453208923,
-        -0.018156133592128754,
-        -0.2603229880332947
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 1,
-      "componentType": 5126,
-      "count": 33978,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 2,
-      "componentType": 5126,
-      "count": 33978,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 3,
-      "componentType": 5123,
-      "count": 156126,
-      "type": "SCALAR"
-    },
-    {
-      "bufferView": 4,
-      "componentType": 5126,
-      "count": 28837,
-      "max": [
-        0.44903990626335144,
-        0.1967902034521103,
-        0.5191531777381897
-      ],
-      "min": [
-        -0.44903990626335144,
-        -0.0041676475666463375,
-        -0.003700249595567584
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 5,
-      "componentType": 5126,
-      "count": 28837,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 6,
-      "componentType": 5126,
-      "count": 28837,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 7,
-      "componentType": 5123,
-      "count": 130554,
-      "type": "SCALAR"
-    },
-    {
-      "bufferView": 8,
-      "componentType": 5126,
-      "count": 1276,
-      "max": [
-        0.008192896842956543,
-        0.008065849542617798,
-        0.0826151967048645
-      ],
-      "min": [
-        -0.008065789937973022,
-        -0.07133547961711884,
-        -0.0826151967048645
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 9,
-      "componentType": 5126,
-      "count": 1276,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 10,
-      "componentType": 5126,
-      "count": 1276,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 11,
-      "componentType": 5123,
-      "count": 5232,
-      "type": "SCALAR"
-    },
-    {
-      "bufferView": 12,
-      "componentType": 5126,
-      "count": 1276,
-      "max": [
-        0.008065789937973022,
-        0.008065849542617798,
-        0.0826151967048645
-      ],
-      "min": [
-        -0.008192658424377441,
-        -0.07133547961711884,
-        -0.0826151967048645
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 13,
-      "componentType": 5126,
-      "count": 1276,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 14,
-      "componentType": 5126,
-      "count": 1276,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 15,
-      "componentType": 5123,
-      "count": 5232,
-      "type": "SCALAR"
-    },
-    {
-      "bufferView": 16,
-      "componentType": 5126,
-      "count": 3114,
-      "max": [
-        0.051419083029031754,
-        0.0038152188062667847,
-        0.0038251876831054688
-      ],
-      "min": [
-        -0.051419083029031754,
-        -0.17010371387004852,
-        -0.005959689617156982
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 17,
-      "componentType": 5126,
-      "count": 3114,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 18,
-      "componentType": 5126,
-      "count": 3114,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 19,
-      "componentType": 5123,
-      "count": 12846,
-      "type": "SCALAR"
-    }
-  ],
-  "bufferViews": [
-    {
-      "buffer": 0,
-      "byteLength": 407736,
-      "byteOffset": 0
-    },
-    {
-      "buffer": 0,
-      "byteLength": 407736,
-      "byteOffset": 407736
-    },
-    {
-      "buffer": 0,
-      "byteLength": 271824,
-      "byteOffset": 815472
-    },
-    {
-      "buffer": 0,
-      "byteLength": 312252,
-      "byteOffset": 1087296
-    },
-    {
-      "buffer": 0,
-      "byteLength": 346044,
-      "byteOffset": 1399548
-    },
-    {
-      "buffer": 0,
-      "byteLength": 346044,
-      "byteOffset": 1745592
-    },
-    {
-      "buffer": 0,
-      "byteLength": 230696,
-      "byteOffset": 2091636
-    },
-    {
-      "buffer": 0,
-      "byteLength": 261108,
-      "byteOffset": 2322332
-    },
-    {
-      "buffer": 0,
-      "byteLength": 15312,
-      "byteOffset": 2583440
-    },
-    {
-      "buffer": 0,
-      "byteLength": 15312,
-      "byteOffset": 2598752
-    },
-    {
-      "buffer": 0,
-      "byteLength": 10208,
-      "byteOffset": 2614064
-    },
-    {
-      "buffer": 0,
-      "byteLength": 10464,
-      "byteOffset": 2624272
-    },
-    {
-      "buffer": 0,
-      "byteLength": 15312,
-      "byteOffset": 2634736
-    },
-    {
-      "buffer": 0,
-      "byteLength": 15312,
-      "byteOffset": 2650048
-    },
-    {
-      "buffer": 0,
-      "byteLength": 10208,
-      "byteOffset": 2665360
-    },
-    {
-      "buffer": 0,
-      "byteLength": 10464,
-      "byteOffset": 2675568
-    },
-    {
-      "buffer": 0,
-      "byteLength": 37368,
-      "byteOffset": 2686032
-    },
-    {
-      "buffer": 0,
-      "byteLength": 37368,
-      "byteOffset": 2723400
-    },
-    {
-      "buffer": 0,
-      "byteLength": 24912,
-      "byteOffset": 2760768
-    },
-    {
-      "buffer": 0,
-      "byteLength": 25692,
-      "byteOffset": 2785680
-    }
-  ],
-  "samplers": [
-    {
-      "magFilter": 9729,
-      "minFilter": 9987
-    }
-  ],
-  "buffers": [
-    {
-      "byteLength": 2811372,
-      "uri": "treasure_chest.bin"
-    }
-  ]
+  "scene": 0
 }

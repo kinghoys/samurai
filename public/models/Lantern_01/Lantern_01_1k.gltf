@@ -1,67 +1,192 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v1.6.16",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "extensionsUsed": [
-    "KHR_materials_transmission"
-  ],
-  "scene": 0,
-  "scenes": [
+  "accessors": [
     {
-      "name": "Scene",
-      "nodes": [
-        0,
-        1
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "Lantern_01"
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 7632,
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "mesh": 1,
-      "name": "Lantern_01_glass"
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 936,
+      "bufferView": 0,
+      "byteOffset": 15264
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 2287,
+      "max": [
+        0.06027251482009888,
+        0.2941584587097168,
+        0.047610413283109665
+      ],
+      "min": [
+        -0.06079654023051262,
+        0.0002155753900296986,
+        -0.047804657369852066
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 2287,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 2287,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 221,
+      "max": [
+        0.03506600111722946,
+        0.12966422736644745,
+        0.0344691276550293
+      ],
+      "min": [
+        -0.03433331847190857,
+        0.06138340383768082,
+        -0.035052597522735596
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 221,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 221,
+      "bufferView": 2,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 17136,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 17136,
+      "byteLength": 73184,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 90320,
+      "byteLength": 7072,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    },
+    {
+      "source": 3,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "Lantern_01_brass_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Lantern_01_brass_nor_gl_1k.jpg"
+    },
+    {
+      "name": "Lantern_01_brass_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Lantern_01_brass_diff_1k.jpg"
+    },
+    {
+      "name": "Lantern_01_brass_metallic-Lantern_01_brass_roughness",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Lantern_01_brass_arm_1k.jpg"
+    },
+    {
+      "name": "Lantern_01_brass_diff-Lantern_01_brass_opacity",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Lantern_01_brass_diff_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "Lantern_01.bin",
+      "byteLength": 97392
     }
   ],
   "materials": [
     {
-      "alphaMode": "OPAQUE",
-      "doubleSided": true,
-      "extensions": {
-        "KHR_materials_transmission": {
-          "transmissionFactor": 1
-        }
-      },
       "name": "Lantern_01_brass",
-      "normalTexture": {
-        "index": 0
-      },
+      "doubleSided": true,
       "pbrMetallicRoughness": {
         "baseColorTexture": {
-          "index": 1
+          "index": 0
         },
         "metallicRoughnessTexture": {
           "index": 2
         }
+      },
+      "normalTexture": {
+        "index": 1
       }
     },
     {
+      "name": "Lantern_01_glass",
       "alphaMode": "BLEND",
       "doubleSided": true,
-      "name": "Lantern_01_glass",
-      "normalTexture": {
-        "index": 3
-      },
       "pbrMetallicRoughness": {
         "baseColorTexture": {
-          "index": 4
+          "index": 3
         },
         "metallicRoughnessTexture": {
-          "index": 5
+          "index": 2
         }
+      },
+      "normalTexture": {
+        "index": 1
       }
     }
   ],
@@ -71,12 +196,13 @@
       "primitives": [
         {
           "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
+            "POSITION": 2,
+            "NORMAL": 3,
+            "TEXCOORD_0": 4
           },
-          "indices": 3,
-          "material": 0
+          "mode": 4,
+          "material": 0,
+          "indices": 0
         }
       ]
     },
@@ -85,186 +211,35 @@
       "primitives": [
         {
           "attributes": {
-            "POSITION": 4,
-            "NORMAL": 5,
-            "TEXCOORD_0": 6
+            "POSITION": 5,
+            "NORMAL": 6,
+            "TEXCOORD_0": 7
           },
-          "indices": 7,
-          "material": 1
+          "mode": 4,
+          "material": 1,
+          "indices": 1
         }
       ]
     }
   ],
-  "textures": [
+  "nodes": [
     {
-      "sampler": 0,
-      "source": 0
+      "name": "Lantern_01",
+      "mesh": 0
     },
     {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    },
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 3
-    },
-    {
-      "sampler": 0,
-      "source": 2
+      "name": "Lantern_01_glass",
+      "mesh": 1
     }
   ],
-  "images": [
+  "scenes": [
     {
-      "mimeType": "image/jpeg",
-      "name": "Lantern_01_brass_nor_gl",
-      "uri": "textures/Lantern_01_brass_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "Lantern_01_brass_diff",
-      "uri": "textures/Lantern_01_brass_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "Lantern_01_brass_metallic-Lantern_01_brass_roughness",
-      "uri": "textures/Lantern_01_brass_arm_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "Lantern_01_brass_diff-Lantern_01_brass_opacity",
-      "uri": "textures/Lantern_01_brass_diff_1k.jpg"
-    }
-  ],
-  "accessors": [
-    {
-      "bufferView": 0,
-      "componentType": 5126,
-      "count": 18954,
-      "max": [
-        0.061072610318660736,
-        0.2942466139793396,
-        0.04859154298901558
-      ],
-      "min": [
-        -0.061013076454401016,
+      "name": "Scene",
+      "nodes": [
         0,
-        -0.04859156534075737
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 1,
-      "componentType": 5126,
-      "count": 18954,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 2,
-      "componentType": 5126,
-      "count": 18954,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 3,
-      "componentType": 5123,
-      "count": 92490,
-      "type": "SCALAR"
-    },
-    {
-      "bufferView": 4,
-      "componentType": 5126,
-      "count": 1716,
-      "max": [
-        0.035303886979818344,
-        0.12966422736644745,
-        0.035257816314697266
-      ],
-      "min": [
-        -0.0352444089949131,
-        0.06138340383768082,
-        -0.03529048711061478
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 5,
-      "componentType": 5126,
-      "count": 1716,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 6,
-      "componentType": 5126,
-      "count": 1716,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 7,
-      "componentType": 5123,
-      "count": 9216,
-      "type": "SCALAR"
+        1
+      ]
     }
   ],
-  "bufferViews": [
-    {
-      "buffer": 0,
-      "byteLength": 227448,
-      "byteOffset": 0
-    },
-    {
-      "buffer": 0,
-      "byteLength": 227448,
-      "byteOffset": 227448
-    },
-    {
-      "buffer": 0,
-      "byteLength": 151632,
-      "byteOffset": 454896
-    },
-    {
-      "buffer": 0,
-      "byteLength": 184980,
-      "byteOffset": 606528
-    },
-    {
-      "buffer": 0,
-      "byteLength": 20592,
-      "byteOffset": 791508
-    },
-    {
-      "buffer": 0,
-      "byteLength": 20592,
-      "byteOffset": 812100
-    },
-    {
-      "buffer": 0,
-      "byteLength": 13728,
-      "byteOffset": 832692
-    },
-    {
-      "buffer": 0,
-      "byteLength": 18432,
-      "byteOffset": 846420
-    }
-  ],
-  "samplers": [
-    {
-      "magFilter": 9729,
-      "minFilter": 9987
-    }
-  ],
-  "buffers": [
-    {
-      "byteLength": 864852,
-      "uri": "Lantern_01.bin"
-    }
-  ]
+  "scene": 0
 }

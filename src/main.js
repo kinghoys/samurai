@@ -26,11 +26,13 @@ import { createSpatialGrid } from './spatialGrid.js';
 
 const canvas = document.querySelector('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-let currentPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+let currentPixelRatio = Math.min(window.devicePixelRatio || 1, 1.0);
 renderer.setPixelRatio(currentPixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.96;
 
@@ -61,7 +63,7 @@ scene.add(hemiLight);
 
 const sun = new THREE.DirectionalLight(0xffe9ca, 2.45);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(768, 768);
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.025;
 const sunCam = sun.shadow.camera;
@@ -337,9 +339,9 @@ const DEFAULT_SETTINGS = {
   defaultView: '3rd',
   map: 'samurai',
   inkStyle: false,
-  tiltShift: true,
+  tiltShift: false,
   shadows: true,
-  quality: 'high', // 'high' | 'medium' | 'fast'
+  quality: 'medium', // 'high' | 'medium' | 'fast'
   sound: true,
   volume: 85,
   hints: true,
@@ -353,9 +355,15 @@ function loadSettings() {
       merged.inkStyle = false;
       merged.inkStyleMigratedV2 = true;
     }
+    if (!raw.perfMigratedV4) {
+      merged.inkStyle = false;
+      merged.tiltShift = false;
+      merged.quality = 'medium';
+      merged.perfMigratedV4 = true;
+    }
     return merged;
   } catch {
-    return { ...DEFAULT_SETTINGS, inkStyleMigratedV2: true };
+    return { ...DEFAULT_SETTINGS, inkStyleMigratedV2: true, perfMigratedV4: true };
   }
 }
 
@@ -1196,6 +1204,7 @@ function applySettings() {
 
   renderer.shadowMap.enabled = !!settings.shadows;
   sun.castShadow = !!settings.shadows;
+  if (settings.shadows) renderer.shadowMap.needsUpdate = true;
 
   elHudBottom.classList.toggle('hidden', !settings.hints);
   applyPixelQuality();
@@ -1356,10 +1365,11 @@ function openHomeScreen() {
   elHomeScreen.classList.remove('hidden');
 }
 
-const perfStats = { fps: 60, frameMs: 16.6, maxFrameMs: 16.6, drawCalls: 0, colliders: 0, pixelRatio: 1 };
+const perfStats = { fps: 60, frameMs: 16.6, maxFrameMs: 16.6, drawCalls: 0, triangles: 0, colliders: 0, pixelRatio: 1 };
 let perfAccumMs = 0;
 let perfFrames = 0;
 let perfMaxMs = 0;
+let shadowTick = 0;
 
 let shadersPrewarmed = false;
 let shadersPrewarming = false;
@@ -1452,6 +1462,7 @@ function enterGame() {
   inHomeScreen = false;
   elHomeScreen.classList.add('hidden');
   elHud.classList.remove('hud-hidden');
+  if (settings.shadows) renderer.shadowMap.needsUpdate = true;
   toggleFirstPerson(settings.defaultView === '1st');
   if (!shadersPrewarmed && !shadersPrewarming) {
     prewarmShaders();
@@ -2764,13 +2775,18 @@ renderer.setAnimationLoop(() => {
     camera.lookAt(camState.focus);
   }
 
-  // Keep directional shadow frustum texel-snapped on player for crisp shadows without edge shimmer
-  const texelStep = 48 / 1024;
-  const sxSnap = Math.round(rx / texelStep) * texelStep;
-  const sySnap = Math.round(ry / texelStep) * texelStep;
-  const szSnap = Math.round(rz / texelStep) * texelStep;
-  sun.target.position.set(sxSnap, sySnap, szSnap);
-  sun.position.set(sxSnap + sunOffset.x, sySnap + sunOffset.y, szSnap + sunOffset.z);
+  // Keep directional shadow frustum texel-snapped & throttled (updates every 3rd frame or on movement)
+  shadowTick = (shadowTick + 1) % 6;
+  const shadowStride = inHomeScreen ? 6 : 3;
+  if (settings.shadows && shadowTick % shadowStride === 0) {
+    const texelStep = 48 / 768;
+    const sxSnap = Math.round(rx / texelStep) * texelStep;
+    const sySnap = Math.round(ry / texelStep) * texelStep;
+    const szSnap = Math.round(rz / texelStep) * texelStep;
+    sun.target.position.set(sxSnap, sySnap, szSnap);
+    sun.position.set(sxSnap + sunOffset.x, sySnap + sunOffset.y, szSnap + sunOffset.z);
+    renderer.shadowMap.needsUpdate = true;
+  }
 
   // Rolling FPS & adaptive resolution telemetry
   perfAccumMs += realDt * 1000;
@@ -2782,6 +2798,7 @@ renderer.setAnimationLoop(() => {
     perfStats.frameMs = +avgMs.toFixed(2);
     perfStats.maxFrameMs = +perfMaxMs.toFixed(2);
     perfStats.drawCalls = renderer.info.render.calls;
+    perfStats.triangles = renderer.info.render.triangles;
     perfStats.colliders = colliders.length;
     perfStats.pixelRatio = +currentPixelRatio.toFixed(2);
     if (activeMapId === 'samurai') {

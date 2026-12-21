@@ -146,7 +146,7 @@ export function createGrassSystem(scene) {
   ) {
     alphaTex.flipY = false;
     alphaTex.colorSpace = THREE.NoColorSpace;
-    alphaTex.anisotropy = 8;
+    alphaTex.anisotropy = 4;
     alphaTex.needsUpdate = true;
 
     const mat = new THREE.MeshStandardMaterial({
@@ -154,20 +154,19 @@ export function createGrassSystem(scene) {
       emissive: new THREE.Color(emissiveHex),
       emissiveIntensity: 0.42,
       map: sourceMat.map || null,
-      normalMap: sourceMat.normalMap || null,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      roughnessMap: sourceMat.roughnessMap || null,
-      roughness: 0.82,
+      normalMap: null,
+      roughnessMap: null,
+      roughness: 0.84,
       metalness: 0.0,
       alphaMap: alphaTex,
-      alphaTest: 0.35,
+      alphaTest: 0.40,
       transparent: false,
       depthWrite: true,
       side: THREE.DoubleSide,
     });
 
     if (mat.map) {
-      mat.map.anisotropy = 8;
+      mat.map.anisotropy = 4;
     }
 
     mat.onBeforeCompile = (shader) => {
@@ -203,7 +202,19 @@ export function createGrassSystem(scene) {
                      + sin(uTime * 3.15 + wp.x * 0.95 - wp.z * 0.72) * 0.35;
           float flutter = sin(uTime * 6.4 + wp.x * 2.4 + wp.z * 2.1 + position.x * 8.0) * 0.14;
           float windAmp = (gust + flutter) * uBendStrength * hBend;
-          mat3 invMat = inverse(mat3(instanceMatrix));
+          vec3 c0 = instanceMatrix[0].xyz;
+          vec3 c1 = instanceMatrix[1].xyz;
+          vec3 c2 = instanceMatrix[2].xyz;
+          vec3 invS2 = vec3(
+            1.0 / max(dot(c0, c0), 0.0001),
+            1.0 / max(dot(c1, c1), 0.0001),
+            1.0 / max(dot(c2, c2), 0.0001)
+          );
+          mat3 invMat = mat3(
+            vec3(c0.x * invS2.x, c1.x * invS2.y, c2.x * invS2.z),
+            vec3(c0.y * invS2.x, c1.y * invS2.y, c2.y * invS2.z),
+            vec3(c0.z * invS2.x, c1.z * invS2.y, c2.z * invS2.z)
+          );
           vec3 worldWind = vec3(windAmp * 0.85, -abs(windAmp) * 0.14, windAmp * 0.55);
           transformed += invMat * worldWind;
 
@@ -333,7 +344,7 @@ export function createGrassSystem(scene) {
       tallMat,
       (p) => p.type === 'tall',
       (patch, perVariant) => {
-        const count = 98;
+        const count = 50;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = Math.pow(Math.random(), 0.56);
@@ -350,7 +361,7 @@ export function createGrassSystem(scene) {
           // Target real world heights: ~1.25–1.55m center, ~0.85–1.15m outer rim
           const targetH = (isOuter ? 0.92 + Math.random() * 0.26 : 1.24 + Math.random() * 0.34) * edgeDrop;
           const sy = THREE.MathUtils.clamp(targetH / Math.max(v.height, 0.08), 3.6, 8.8);
-          const sxz = sy * (0.94 + Math.random() * 0.30);
+          const sxz = sy * (1.06 + Math.random() * 0.34);
 
           perVariant[vi].push({
             x: px,
@@ -386,7 +397,7 @@ export function createGrassSystem(scene) {
       lowBushMat,
       (p) => p.type === 'low',
       (patch, perVariant) => {
-        const count = 94;
+        const count = 48;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = Math.pow(Math.random(), 0.58);
@@ -431,7 +442,7 @@ export function createGrassSystem(scene) {
       lowMat,
       (p) => p.type === 'low',
       (patch, perVariant) => {
-        const count = 78;
+        const count = 40;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = Math.pow(Math.random(), 0.58);
@@ -481,7 +492,7 @@ export function createGrassSystem(scene) {
       bermudaMat,
       () => true,
       (patch, perVariant) => {
-        const count = patch.type === 'tall' ? 68 : 64;
+        const count = patch.type === 'tall' ? 34 : 32;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = 0.2 + Math.pow(Math.random(), 0.72) * 0.80;
