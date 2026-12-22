@@ -48,6 +48,204 @@ pmrem.dispose();
 scene.background = new THREE.Color(0x3b5e73);
 scene.fog = new THREE.Fog(0x3b5e73, 95, 340);
 
+// Atmospheric Gradient Sky Dome + Layered Procedural Clouds, Golden Sun, Sculpted Moon & Stars (1 draw call!)
+const skyUniforms = {
+  uTime: { value: 0.0 },
+  uHorizonColor: { value: new THREE.Color(0x7ea3b8) },
+  uMidColor: { value: new THREE.Color(0x528db8) },
+  uZenithColor: { value: new THREE.Color(0x2c608f) },
+  uSunGlowColor: { value: new THREE.Color(0xffe0a6) },
+  uSunDir: { value: new THREE.Vector3(18, 28, -22).normalize() },
+  uMoonDir: { value: new THREE.Vector3(-18, -28, 22).normalize() },
+  uDaylight: { value: 1.0 },
+  uDuskFactor: { value: 0.0 },
+  uNightFactor: { value: 0.0 },
+};
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(380, 28, 18),
+  new THREE.ShaderMaterial({
+    uniforms: skyUniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uZenithColor;
+      uniform vec3 uSunGlowColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uMoonDir;
+      uniform float uDaylight;
+      uniform float uDuskFactor;
+      uniform float uNightFactor;
+      varying vec3 vWorldDir;
+
+      float skyHash3(vec3 p) {
+        p = fract(p * vec3(443.8975, 397.2973, 491.1871));
+        p += dot(p, p.yxz + 19.19);
+        return fract((p.x + p.y) * p.z);
+      }
+
+      float hash2(vec2 p) {
+        p = fract(p * vec2(127.1, 311.7));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash2(i);
+        float b = hash2(i + vec2(1.0, 0.0));
+        float c = hash2(i + vec2(0.0, 1.0));
+        float d = hash2(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      const mat2 CLOUD_ROT = mat2(0.80, -0.60, 0.60, 0.80);
+      float fbm3(vec2 p) {
+        float sum = 0.0;
+        float amp = 0.52;
+        for (int i = 0; i < 3; i++) {
+          sum += amp * noise2(p);
+          p = CLOUD_ROT * p * 2.08 + vec2(13.1, 7.7);
+          amp *= 0.48;
+        }
+        return sum;
+      }
+
+      void main() {
+        vec3 d = normalize(vWorldDir);
+        vec3 sDir = normalize(uSunDir);
+        vec3 mDir = normalize(uMoonDir);
+        float h = clamp(d.y, 0.0, 1.0);
+
+        // 1. Atmospheric Gradient + Sun/Horizon Scattering
+        vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.32, h));
+        col = mix(col, uZenithColor, smoothstep(0.28, 0.90, h));
+
+        float sunAmt = max(0.0, dot(d, sDir));
+        float sunVis = smoothstep(-0.14, 0.08, sDir.y);
+        float horizSunScatter = pow(sunAmt, 4.0) * (1.0 - smoothstep(0.0, 0.48, h)) * (0.28 + 0.52 * uDuskFactor);
+        col += uSunGlowColor * horizSunScatter * sunVis;
+
+        // Crisp glowing Sun disc + atmospheric corona
+        float sunCorona = pow(sunAmt, 12.0) * 0.24 + pow(sunAmt, 96.0) * 0.52;
+        float sunDisc = smoothstep(0.9985, 0.99935, sunAmt);
+        vec3 sunCoreCol = mix(vec3(1.0, 0.58, 0.22), vec3(1.38, 1.28, 1.02), smoothstep(0.02, 0.32, sDir.y));
+        col += (uSunGlowColor * sunCorona + sunCoreCol * sunDisc) * sunVis;
+
+        // 2. Sculpted Lunar Disc (with crater maria shading) + Moon Corona
+        float moonAmt = max(0.0, dot(d, mDir));
+        float moonVis = (0.30 + 0.70 * uNightFactor) * smoothstep(-0.08, 0.14, mDir.y);
+        float moonGlow = pow(moonAmt, 32.0) * 0.22 * uNightFactor;
+        float moonDisc = smoothstep(0.9964, 0.9974, moonAmt);
+        if (moonDisc > 0.001 && moonVis > 0.001) {
+          vec3 upRef = abs(mDir.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+          vec3 mRight = normalize(cross(upRef, mDir));
+          vec3 mUp = cross(mDir, mRight);
+          vec2 mUv = vec2(dot(d, mRight), dot(d, mUp)) * 16.5;
+          float maria = fbm3(mUv * 1.45 + vec2(2.3, 5.1));
+          float limb = smoothstep(0.9964, 0.9984, moonAmt);
+          vec3 moonSurf = mix(vec3(0.60, 0.67, 0.78), vec3(0.98, 0.98, 1.02), smoothstep(0.32, 0.68, maria));
+          col = mix(col, moonSurf * (0.72 + 0.28 * limb), moonDisc * moonVis);
+        }
+        col += vec3(0.62, 0.76, 1.0) * moonGlow * moonVis;
+
+        // 3. Procedural Two-Layer Cumulus & Cirrus Clouds (masked before stars or blended smoothly!)
+        float cloudAlpha = 0.0;
+        vec3 cloudFinal = vec3(0.0);
+        if (d.y > -0.015) {
+          float cloudAlt = max(d.y, 0.0) + 0.16;
+          vec2 cUv = d.xz / cloudAlt;
+
+          // Primary puffy cumulus deck with domain warp
+          vec2 warp = vec2(
+            fbm3(cUv * 0.55 + vec2(uTime * 0.007, 1.4)),
+            fbm3(cUv * 0.55 + vec2(4.7, -uTime * 0.006))
+          ) * 0.42;
+          vec2 cumUv = cUv * 0.82 + warp + vec2(uTime * 0.011, uTime * 0.004);
+          float cDensity = fbm3(cumUv);
+          float cumCov = smoothstep(0.41, 0.78, cDensity);
+
+          // Cheap directional self-shadowing & sunlit cloud rim offset
+          vec2 lightOff = (uNightFactor > 0.5 ? mDir.xz : sDir.xz) * 0.18;
+          float cLitSample = fbm3(cumUv + lightOff);
+          float cloudShade = clamp((cDensity - cLitSample) * 2.4 + 0.58, 0.15, 1.0);
+
+          // High-altitude wispy cirrus streaks overhead
+          vec2 cirUv = cUv * vec2(1.85, 0.92) + vec2(uTime * 0.017, -uTime * 0.006);
+          float cirCov = smoothstep(0.54, 0.84, fbm3(cirUv)) * 0.42;
+
+          float horizonFade = smoothstep(-0.015, 0.13, d.y);
+          cloudAlpha = clamp((cumCov + cirCov * (1.0 - cumCov * 0.70)) * horizonFade, 0.0, 0.92);
+
+          // Cloud palette synced with Day -> Dusk/Dawn -> Night
+          vec3 dayTop = vec3(0.99, 0.99, 0.98);
+          vec3 dayBase = vec3(0.62, 0.71, 0.82);
+          vec3 duskTop = vec3(1.00, 0.65, 0.36);
+          vec3 duskBase = vec3(0.40, 0.28, 0.44);
+          vec3 nightTop = vec3(0.24, 0.33, 0.48);
+          vec3 nightBase = vec3(0.06, 0.09, 0.17);
+
+          vec3 cTop = mix(dayTop, duskTop, uDuskFactor);
+          cTop = mix(cTop, nightTop, uNightFactor);
+          vec3 cBase = mix(dayBase, duskBase, uDuskFactor);
+          cBase = mix(cBase, nightBase, uNightFactor);
+
+          cloudFinal = mix(cBase, cTop, mix(0.45, cloudShade, cumCov));
+          // Silver/golden Mie forward-scattering halo when clouds pass near Sun or Moon
+          float sunEdge = pow(sunAmt, 7.0) * (1.0 - cumCov * 0.55) * sunVis;
+          float moonEdge = pow(moonAmt, 12.0) * (1.0 - cumCov * 0.55) * moonVis;
+          cloudFinal += uSunGlowColor * sunEdge * (0.45 + 0.55 * uDuskFactor);
+          cloudFinal += vec3(0.55, 0.72, 0.98) * moonEdge * 0.38;
+        }
+
+        // 4. Twinkling Multi-Scale Stars (occluded smoothly by night clouds!)
+        if (uNightFactor > 0.06 && d.y > 0.04) {
+          vec3 sp1 = d * 185.0;
+          vec3 cell1 = floor(sp1);
+          vec3 f1 = fract(sp1) - 0.5;
+          vec3 jit1 = (vec3(skyHash3(cell1), skyHash3(cell1 + 19.3), skyHash3(cell1 + 47.7)) - 0.5) * 0.42;
+          float sr1 = length(f1 - jit1);
+          float h1 = skyHash3(cell1 + 7.13);
+          float tw1 = 0.72 + 0.28 * sin(uTime * (1.8 + h1 * 2.4) + h1 * 50.0);
+          float star1 = smoothstep(0.18, 0.03, sr1) * step(0.974, h1) * smoothstep(0.04, 0.24, d.y);
+
+          vec3 sp2 = d * 310.0;
+          vec3 cell2 = floor(sp2);
+          vec3 f2 = fract(sp2) - 0.5;
+          float sr2 = length(f2);
+          float h2 = skyHash3(cell2 + 31.7);
+          float star2 = smoothstep(0.22, 0.05, sr2) * step(0.986, h2) * smoothstep(0.08, 0.35, d.y) * 0.55;
+
+          float starClear = (1.0 - cloudAlpha * 0.92) * (1.0 - moonDisc);
+          vec3 starCol = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.93, 0.80), fract(h1 * 17.0));
+          col += starCol * (star1 * tw1 + star2) * uNightFactor * starClear;
+        }
+
+        // Composite clouds seamlessly over sky, stars, Sun & Moon (distant clouds fade into horizon fog!)
+        col = mix(col, cloudFinal, cloudAlpha);
+
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  })
+);
+skyDome.frustumCulled = false;
+scene.add(skyDome);
+
 // Telephoto-style FOV for crisp tilt-shift miniature look
 const camera = new THREE.PerspectiveCamera(
   36,
@@ -59,7 +257,7 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 
 // Balanced natural afternoon sunlight + sky/ground fill
-const hemiLight = new THREE.HemisphereLight(0xbcd8ee, 0x453b2f, 0.72);
+const hemiLight = new THREE.HemisphereLight(0xd6ecff, 0x4f4638, 0.78);
 scene.add(hemiLight);
 
 const sun = new THREE.DirectionalLight(0xffe9ca, 2.45);
@@ -203,6 +401,7 @@ const elMultiRoster = document.querySelector('#multi-roster');
 const elCrosshair = document.querySelector('#crosshair');
 const elBowVignette = document.querySelector('#bow-focus-vignette');
 const btnInk = document.querySelector('#btn-ink');
+const btnTime = document.querySelector('#btn-time');
 const btnFreeCam = document.querySelector('#btn-freecam');
 const btnTilt = document.querySelector('#btn-tilt');
 const btnSound = document.querySelector('#btn-sound');
@@ -267,6 +466,7 @@ const elValFov = document.querySelector('#val-fov');
 const btnSetInvertY = document.querySelector('#set-invert-y');
 const btnSetDefaultView = document.querySelector('#set-default-view');
 const btnSetInk = document.querySelector('#set-ink');
+const btnSetTime = document.querySelector('#set-time');
 const btnSetTilt = document.querySelector('#set-tilt');
 const btnSetShadows = document.querySelector('#set-shadows');
 const btnSetQuality = document.querySelector('#set-quality');
@@ -350,6 +550,7 @@ const DEFAULT_SETTINGS = {
   defaultView: '3rd',
   map: 'samurai',
   inkStyle: false,
+  timeMode: 'auto', // 'auto' | 'day' | 'dusk' | 'night'
   tiltShift: false,
   shadows: true,
   quality: 'medium', // 'high' | 'medium' | 'fast'
@@ -380,11 +581,11 @@ function loadSettings() {
 
 let settings = loadSettings();
 
-// Camera orbit / follow state (iconic elevated isometric tilt-shift angle)
+// Camera orbit / follow state (scenic elevated 3rd-person angle framing both ground footing & horizon/sky)
 const camState = {
   yaw: -0.58,
-  pitch: 0.76, // ~43.5 deg down
-  distance: 22.5,
+  pitch: 0.46, // ~26 deg down (RMB vertical drag tilts freely between sky & overhead!)
+  distance: 19.5,
   focus: new THREE.Vector3(player.x, player.y + 1.1, player.z),
   trauma: 0,
   shakeTime: 0,
@@ -406,6 +607,18 @@ function resetCourse(silent = false) {
   if (typeof activeBoat !== 'undefined' && activeBoat) {
     activeBoat.occupied = false;
     activeBoat = null;
+  }
+  if (typeof samuraiMap !== 'undefined' && samuraiMap?.boats) {
+    for (const bt of samuraiMap.boats) {
+      bt.occupied = false;
+      bt.vx = 0;
+      bt.vz = 0;
+      bt.body.x = bt.homeX;
+      bt.body.z = bt.homeZ;
+      bt.body.yaw = bt.homeYaw;
+      bt.group.position.set(bt.homeX, bt.body.y, bt.homeZ);
+      bt.group.rotation.y = bt.homeYaw;
+    }
   }
   koTimer = 0;
   localRagdollHandle = null;
@@ -467,6 +680,7 @@ function setActiveMap(nextMapId, silent = false) {
   const bgHex = isGreybox ? 0x3b5e73 : samuraiMap.skyHex;
   scene.background.setHex(bgHex);
   scene.fog.color.setHex(bgHex);
+  skyDome.visible = !isGreybox;
 
   DEFAULT_SPAWN = isGreybox ? { ...GREYBOX_SPAWN } : { ...samuraiMap.spawn };
   settings.map = activeMapId;
@@ -710,6 +924,9 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyK' && !e.repeat) {
     toggleInkStyle();
+  }
+  if (e.code === 'KeyN' && !e.repeat) {
+    cycleTimeMode();
   }
   if (e.code === 'KeyT' && !e.repeat) {
     toggleTiltShift();
@@ -1032,8 +1249,11 @@ window.addEventListener('mousemove', (e) => {
   }
   if (!rmbDown) return;
   const dx = e.clientX - lastMouseX;
+  const dy = e.clientY - lastMouseY;
   lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
   camState.yaw -= dx * 0.006 * sens;
+  camState.pitch = THREE.MathUtils.clamp(camState.pitch + dy * 0.005 * sens * ySign, -0.22, 1.10);
 });
 canvas.addEventListener(
   'wheel',
@@ -1066,6 +1286,7 @@ function toggleFreeCam(force = null) {
     freeCam.pitch = THREE.MathUtils.clamp(euler.x, -1.52, 1.52);
     camera.far = 1600;
     camera.updateProjectionMatrix();
+    skyDome.scale.setScalar(3.3);
     if (scene.fog) {
       scene.fog.near = 240;
       scene.fog.far = 1280;
@@ -1080,6 +1301,7 @@ function toggleFreeCam(force = null) {
     freeCam.lmbDown = false;
     camera.far = 420;
     camera.updateProjectionMatrix();
+    skyDome.scale.setScalar(1.0);
     if (scene.fog) {
       scene.fog.near = 95;
       scene.fog.far = 340;
@@ -1162,7 +1384,175 @@ function toggleTiltShift() {
   syncSettingsUI();
 }
 
+// Dynamic Day ↔ Dusk ↔ Night Time-of-Day Cycle (smooth sky dome, sun/moon shadow, fog, water & warm glowing street lamps!)
+const TIME_MODES = ['auto', 'day', 'dusk', 'night'];
+const TIME_MODE_CLOCKS = { day: 0.42, dusk: 0.745, night: 0.02 };
+const TIME_CYCLE_SECONDS = 160;
+let todClock = 0.38; // 0.00 midnight -> 0.25 dawn -> 0.50 noon -> 0.75 sunset
+let lastTodSnapshot = { clock: 0.38, daylight: 1, duskFactor: 0, nightGlow: 0 };
+
+const _cDayHoriz = new THREE.Color(0x7ea3b8);
+const _cDayMid = new THREE.Color(0x528db8);
+const _cDayZen = new THREE.Color(0x2c608f);
+const _cDuskHoriz = new THREE.Color(0xd87b48);
+const _cDuskMid = new THREE.Color(0x6e4e73);
+const _cDuskZen = new THREE.Color(0x1f284a);
+const _cNightHoriz = new THREE.Color(0x101c33);
+const _cNightMid = new THREE.Color(0x0b152a);
+const _cNightZen = new THREE.Color(0x050a18);
+const _cGreyDay = new THREE.Color(0x3b5e73);
+const _cGreyDusk = new THREE.Color(0x593d4a);
+const _cGreyNight = new THREE.Color(0x0c1526);
+
+const _cSunDay = new THREE.Color(0xffe9ca);
+const _cSunDusk = new THREE.Color(0xff9248);
+const _cMoonLight = new THREE.Color(0x8cb4f8);
+const _cSunGlowDay = new THREE.Color(0xffe0a6);
+const _cSunGlowDusk = new THREE.Color(0xff8432);
+const _cHemiSkyDay = new THREE.Color(0xd6ecff);
+const _cHemiSkyDusk = new THREE.Color(0xf09f74);
+const _cHemiSkyNight = new THREE.Color(0x344c7a);
+const _cHemiGndDay = new THREE.Color(0x4f4638);
+const _cHemiGndDusk = new THREE.Color(0x3c2b26);
+const _cHemiGndNight = new THREE.Color(0x181b26);
+const _cRimDay = new THREE.Color(0x9bd2ff);
+const _cRimNight = new THREE.Color(0x496ea8);
+const _vSunDir = new THREE.Vector3();
+const _vMoonDir = new THREE.Vector3();
+
+function getTimeModeLabel(mode) {
+  if (mode === 'day') return 'DAY';
+  if (mode === 'dusk') return 'DUSK';
+  if (mode === 'night') return 'NIGHT';
+  return 'AUTO';
+}
+
+function updateTimeButtonsUI() {
+  const lbl = getTimeModeLabel(settings.timeMode || 'auto');
+  if (btnTime) {
+    btnTime.textContent = `Time: ${lbl} [N]`;
+    btnTime.classList.toggle('active', settings.timeMode !== 'day');
+  }
+  if (btnSetTime) {
+    btnSetTime.textContent = settings.timeMode === 'auto' ? 'AUTO CYCLE' : lbl;
+    btnSetTime.classList.toggle('active', settings.timeMode !== 'day');
+  }
+}
+
+function setTimeOfDay(val, instant = true) {
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    const norm = val > 1.0 ? (val % 24) / 24 : ((val % 1) + 1) % 1;
+    settings.timeMode = norm < 0.19 || norm > 0.81 ? 'night' : (Math.abs(norm - 0.75) < 0.08 || Math.abs(norm - 0.25) < 0.08 ? 'dusk' : 'day');
+    todClock = norm;
+  } else {
+    const mode = TIME_MODES.includes(val) ? val : 'auto';
+    settings.timeMode = mode;
+    if (instant && mode !== 'auto') {
+      todClock = TIME_MODE_CLOCKS[mode];
+    }
+  }
+  saveSettings();
+  updateTimeButtonsUI();
+  updateTimeOfDay(0);
+}
+
+function cycleTimeMode() {
+  const cur = settings.timeMode || 'auto';
+  const next = TIME_MODES[(TIME_MODES.indexOf(cur) + 1) % TIME_MODES.length];
+  setTimeOfDay(next, false);
+  const label = next === 'auto' ? 'Auto Day/Night Cycle' : `${getTimeModeLabel(next)} Lighting`;
+  showToast(`Time of Day: ${label}`);
+}
+
+function updateTimeOfDay(dt) {
+  const mode = settings.timeMode || 'auto';
+  if (mode === 'auto') {
+    todClock = (todClock + dt / TIME_CYCLE_SECONDS) % 1;
+  } else {
+    const target = TIME_MODE_CLOCKS[mode] ?? 0.42;
+    let diff = target - todClock;
+    if (diff > 0.5) diff -= 1;
+    if (diff < -0.5) diff += 1;
+    if (Math.abs(diff) < 0.002 || dt === 0) {
+      todClock = target;
+    } else {
+      todClock = ((todClock + diff * (1 - Math.exp(-3.5 * dt))) % 1 + 1) % 1;
+    }
+  }
+
+  const theta = (todClock - 0.25) * Math.PI * 2;
+  const sunElev = Math.sin(theta);
+  const sunCos = Math.cos(theta);
+  const smoothstep = (e0, e1, x) => {
+    const t = THREE.MathUtils.clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  const daylight = smoothstep(-0.12, 0.26, sunElev);
+  const duskFactor = Math.exp(-Math.pow((sunElev - 0.02) / 0.20, 2.0)) * 0.96;
+  const nightGlow = smoothstep(0.16, -0.18, sunElev);
+
+  // Tilted scenic East->North->West solar arc & counter-arc Moon peaking at ~42 deg so Sun, Moon & clouds frame visibly in horizon views!
+  _vSunDir.set(sunCos, sunElev * 0.67, -0.74 * Math.abs(sunElev) - 0.26 * (1.0 - Math.abs(sunElev))).normalize();
+  _vMoonDir.set(-sunCos, -sunElev * 0.67, -0.74 * Math.abs(sunElev) - 0.26 * (1.0 - Math.abs(sunElev))).normalize();
+
+  skyUniforms.uSunDir.value.copy(_vSunDir);
+  skyUniforms.uMoonDir.value.copy(_vMoonDir);
+  skyUniforms.uDaylight.value = daylight;
+  skyUniforms.uDuskFactor.value = duskFactor;
+  skyUniforms.uNightFactor.value = nightGlow;
+
+  skyUniforms.uHorizonColor.value.copy(_cDayHoriz).lerp(_cDuskHoriz, duskFactor).lerp(_cNightHoriz, nightGlow);
+  skyUniforms.uMidColor.value.copy(_cDayMid).lerp(_cDuskMid, duskFactor).lerp(_cNightMid, nightGlow);
+  skyUniforms.uZenithColor.value.copy(_cDayZen).lerp(_cDuskZen, duskFactor).lerp(_cNightZen, nightGlow);
+  skyUniforms.uSunGlowColor.value.copy(_cSunGlowDay).lerp(_cSunGlowDusk, duskFactor);
+
+  const isGreybox = activeMapId === 'greybox';
+  if (isGreybox) {
+    scene.background.copy(_cGreyDay).lerp(_cGreyDusk, duskFactor).lerp(_cGreyNight, nightGlow);
+    scene.fog.color.copy(scene.background);
+  } else {
+    scene.background.copy(skyUniforms.uHorizonColor.value);
+    scene.fog.color.copy(skyUniforms.uHorizonColor.value);
+  }
+
+  // Sun casts golden shadows by day/dusk; cool silver Moon takes over cleanly at night
+  const useMoonShadow = sunElev < -0.02;
+  const activeLightDir = useMoonShadow ? _vMoonDir : _vSunDir;
+  const clampedY = Math.max(0.28, Math.abs(activeLightDir.y));
+  sunOffset.set(activeLightDir.x * 32, clampedY * 32, activeLightDir.z * 32);
+
+  if (useMoonShadow) {
+    sun.color.copy(_cSunDusk).lerp(_cMoonLight, smoothstep(-0.02, -0.22, sunElev));
+    sun.intensity = THREE.MathUtils.lerp(0.28, 0.72, nightGlow);
+  } else {
+    sun.color.copy(_cSunDay).lerp(_cSunDusk, duskFactor);
+    sun.intensity = THREE.MathUtils.lerp(1.15, 2.45, daylight);
+  }
+
+  hemiLight.color.copy(_cHemiSkyDay).lerp(_cHemiSkyDusk, duskFactor).lerp(_cHemiSkyNight, nightGlow);
+  hemiLight.groundColor.copy(_cHemiGndDay).lerp(_cHemiGndDusk, duskFactor).lerp(_cHemiGndNight, nightGlow);
+  hemiLight.intensity = THREE.MathUtils.lerp(0.78, 0.34, nightGlow);
+
+  rimLight.color.copy(_cRimDay).lerp(_cRimNight, nightGlow);
+  rimLight.intensity = THREE.MathUtils.lerp(0.35, 0.18, nightGlow);
+
+  scene.environmentIntensity = THREE.MathUtils.lerp(0.48, 0.12, nightGlow);
+  renderer.toneMappingExposure = THREE.MathUtils.lerp(0.96, 0.80, nightGlow);
+
+  if (!freeCam.enabled) {
+    scene.fog.near = THREE.MathUtils.lerp(95, 58, nightGlow);
+    scene.fog.far = THREE.MathUtils.lerp(340, 235, nightGlow);
+  }
+
+  if (activeMapId === 'samurai' && samuraiMap.setTimeLighting) {
+    samuraiMap.setTimeLighting({ nightGlow, duskFactor, sunDir: activeLightDir });
+  }
+  lastTodSnapshot = { clock: todClock, daylight, duskFactor, nightGlow, mode };
+}
+
 btnInk.addEventListener('click', toggleInkStyle);
+btnTime?.addEventListener('click', cycleTimeMode);
 btnView.addEventListener('click', () => toggleFirstPerson());
 
 // Multiplayer setup (WebRTC P2P across states on Vercel + optional local WS fallback)
@@ -1443,6 +1833,8 @@ function syncSettingsUI() {
 
   btnSetInk.textContent = settings.inkStyle ? 'ON' : 'OFF';
   btnSetInk.classList.toggle('active', !!settings.inkStyle);
+
+  updateTimeButtonsUI();
 
   btnSetTilt.textContent = settings.tiltShift ? 'ON' : 'OFF';
   btnSetTilt.classList.toggle('active', settings.tiltShift);
@@ -2036,6 +2428,9 @@ btnSetDefaultView.addEventListener('click', () => {
 btnSetInk.addEventListener('click', () => {
   settings.inkStyle = !settings.inkStyle;
   applySettings();
+});
+btnSetTime?.addEventListener('click', () => {
+  cycleTimeMode();
 });
 btnSetTilt.addEventListener('click', () => {
   settings.tiltShift = !settings.tiltShift;
@@ -2782,6 +3177,8 @@ renderer.setAnimationLoop(() => {
   let chunkBusy = false;
   const _tm0 = performance.now();
   const isMovingPlayer = !inHomeScreen && !freeCam.enabled && Math.hypot(player.vx, player.vz) > 0.35;
+  skyUniforms.uTime.value += realDt;
+  updateTimeOfDay(realDt);
   if (activeMapId === 'samurai') {
     chunkBusy = samuraiMap.update(realDt, focusX, focusZ, !inHomeScreen && !freeCam.enabled, freeCam.enabled, isMovingPlayer);
     const st = samuraiMap.getStreamProgress();
@@ -2815,7 +3212,7 @@ renderer.setAnimationLoop(() => {
         const dl = Math.hypot(dx, dz) || 1;
         vfx.spawnSparks(bot.x + (dx / dl) * 0.9, bot.y + 1.05, bot.z + (dz / dl) * 0.9, {
           count: 8,
-          color: 0xff5a36,
+          color: bot.weaponSpec?.edgeColor || 0xff5a36,
           speed: 4.5,
           up: 2.0,
           life: 0.24,
@@ -3239,7 +3636,7 @@ renderer.setAnimationLoop(() => {
     const horizDist = Math.cos(effPitch) * effDistance;
     const vertDist = Math.sin(effPitch) * effDistance;
     let camX = camState.focus.x + Math.sin(camState.yaw) * horizDist;
-    let camY = camState.focus.y + vertDist;
+    let camY = Math.max(ry + 0.65, camState.focus.y + vertDist);
     let camZ = camState.focus.z + Math.cos(camState.yaw) * horizDist;
 
     if (camState.trauma > 0) {
@@ -3313,6 +3710,7 @@ renderer.setAnimationLoop(() => {
   }
 
   const _tr0 = performance.now();
+  if (skyDome.visible) skyDome.position.copy(camera.position);
   pipeline.render();
   _tRen = performance.now() - _tr0;
   frameProf.renderMs = +_tRen.toFixed(1);
@@ -3349,6 +3747,8 @@ Object.assign(window, {
     toggleTiltShift,
     toggleFreeCam,
     freeCam,
+    setTimeOfDay,
+    getTimeOfDay: () => lastTodSnapshot,
     camState,
     samuraiMap,
     enemySystem,

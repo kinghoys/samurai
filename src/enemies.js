@@ -25,20 +25,20 @@ export function createEnemySystem(scene, colliders) {
     samurai: [
       { id: 'sam-1', name: 'War-Camp Ronin', style: 'sword', x: 2.5, y: 0.0, z: 45.0, patrolAxis: 'x', patrolSpan: 3.0 },
       { id: 'sam-2', name: 'Briar Archer', style: 'bow', x: -12.5, y: 0.0, z: 50.0, patrolAxis: 'z', patrolSpan: 2.4 },
-      { id: 'sam-3', name: 'Pier Archer', style: 'bow', x: 49.8, y: 0.44, z: 17.5, patrolAxis: 'z', patrolSpan: 1.6 },
+      { id: 'sam-3', name: 'Pier Archer', style: 'bow', x: 50.0, y: 0.44, z: 17.4, patrolAxis: 'x', patrolSpan: 1.0 },
       { id: 'sam-4', name: 'Grotto Ronin', style: 'sword', x: 49.5, y: 0.0, z: -2.5, patrolAxis: 'z', patrolSpan: 2.4 },
       { id: 'sam-5', name: 'Dojo Archer', style: 'bow', x: -39.5, y: 0.0, z: 8.5, patrolAxis: 'z', patrolSpan: 3.0 },
       { id: 'sam-6', name: 'Dojo Sentinel Master', style: 'hybrid', x: -50.5, y: 0.46, z: 13.0, patrolAxis: 'z', patrolSpan: 2.4 },
       { id: 'sam-7', name: 'Gate Vanguard', style: 'sword', x: 0.0, y: 0.0, z: -48.5, patrolAxis: 'x', patrolSpan: 1.4 },
       { id: 'sam-8', name: 'Fortress Captain', style: 'hybrid', x: 3.5, y: 0.0, z: -61.0, patrolAxis: 'x', patrolSpan: 3.8 },
       { id: 'sam-9', name: 'Harbor Ronin', style: 'sword', x: 66.0, y: 0.48, z: 28.0, patrolAxis: 'z', patrolSpan: 3.0 },
-      { id: 'sam-10', name: 'Corsair Captain', style: 'hybrid', x: 88.0, y: 1.61, z: 27.5, patrolAxis: 'z', patrolSpan: 2.8 },
+      { id: 'sam-10', name: 'Corsair Captain', style: 'hybrid', x: 88.0, y: 1.61, z: 27.8, patrolAxis: 'z', patrolSpan: 2.0 },
       { id: 'sam-11', name: 'Onsen Archer', style: 'bow', x: -91.5, y: 0.06, z: 23.0, patrolAxis: 'z', patrolSpan: 2.4 },
       { id: 'sam-12', name: 'Westgate Warden', style: 'hybrid', x: -78.5, y: 0.06, z: 6.5, patrolAxis: 'z', patrolSpan: 3.2 },
       { id: 'sam-13', name: 'Observatory Sniper', style: 'bow', x: 0.0, y: 3.25, z: -116.5, patrolAxis: 'x', patrolSpan: 2.8 },
       { id: 'sam-14', name: 'Archive Temple Sentinel', style: 'hybrid', x: -34.0, y: 0.0, z: -87.5, patrolAxis: 'x', patrolSpan: 3.2 },
       { id: 'sam-15', name: 'Imperial Gate Ronin', style: 'sword', x: 138.0, y: 0.14, z: -19.0, patrolAxis: 'z', patrolSpan: 3.5 },
-      { id: 'sam-16', name: 'Shogunate Captain', style: 'hybrid', x: 171.0, y: 0.34, z: -19.0, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-16', name: 'Shogunate Captain', style: 'hybrid', x: 171.0, y: 0.34, z: -19.0, patrolAxis: 'z', patrolSpan: 2.2 },
       { id: 'sam-17', name: 'Maple Temple Guard', style: 'sword', x: -29.0, y: 0.0, z: 82.0, patrolAxis: 'x', patrolSpan: 3.6 },
       { id: 'sam-18', name: 'Port Guard Captain', style: 'hybrid', x: 56.5, y: 0.35, z: 103.5, patrolAxis: 'z', patrolSpan: 3.4 },
       { id: 'sam-19', name: 'SE Dock Captain', style: 'hybrid', x: 156.5, y: 0.44, z: 58.0, patrolAxis: 'z', patrolSpan: 3.0 },
@@ -79,6 +79,10 @@ export function createEnemySystem(scene, colliders) {
   const bladeMat = new THREE.MeshStandardMaterial({ color: 0xdde5ef, emissive: 0xff4020, emissiveIntensity: 0.18, roughness: 0.2, metalness: 0.85 });
   const bowWoodMat = new THREE.MeshStandardMaterial({ color: 0x7c4820, roughness: 0.45, metalness: 0.12 });
   const arrowGlowMat = new THREE.MeshBasicMaterial({ color: 0xff8a30 });
+  const kabutoGoldMat = new THREE.MeshStandardMaterial({ color: 0xd4a437, roughness: 0.28, metalness: 0.78 });
+  const jimgasaMat = new THREE.MeshStandardMaterial({ color: 0x3b2d20, roughness: 0.72, metalness: 0.08 });
+  const hpBgMat = new THREE.MeshBasicMaterial({ color: 0x101419, side: THREE.DoubleSide });
+  const hpFillMat = new THREE.MeshBasicMaterial({ color: 0xff4b3e, side: THREE.DoubleSide });
 
   const enemyGroup = new THREE.Group();
   enemyGroup.name = 'samurai-combat-bots';
@@ -92,6 +96,13 @@ export function createEnemySystem(scene, colliders) {
   const shoulderGeom = new THREE.BoxGeometry(0.14, 0.2, 0.16);
   const legGeom = new THREE.BoxGeometry(0.13, 0.54, 0.14);
   const armGeom = new THREE.BoxGeometry(0.11, 0.44, 0.11);
+  const kabutoBrimGeom = new THREE.CylinderGeometry(0.16, 0.22, 0.07, 10, 1, true);
+  const kabutoCrestGeom = new THREE.BoxGeometry(0.028, 0.13, 0.04);
+  const jimgasaGeom = new THREE.ConeGeometry(0.28, 0.11, 12);
+  const beltGeom = new THREE.CylinderGeometry(0.215, 0.235, 0.12, 10);
+  const quiverGeom = new THREE.CylinderGeometry(0.055, 0.045, 0.46, 7);
+  const sayaGeom = new THREE.CylinderGeometry(0.02, 0.02, 0.76, 6);
+  const hpBarGeom = new THREE.PlaneGeometry(0.56, 0.065);
   const bladeGeom = new THREE.BoxGeometry(0.032, 0.045, 0.96);
   const tsubaGeom = new THREE.CylinderGeometry(0.075, 0.075, 0.02, 8);
   const bowLimbGeom = new THREE.TorusGeometry(0.46, 0.022, 6, 12, Math.PI * 1.12);
@@ -160,7 +171,7 @@ export function createEnemySystem(scene, colliders) {
     if (isMelee && wSpec.modelKey && wSpec.modelKey !== 'mythical_bow' && !handle._meleeMounted) {
       if (!readyKey || readyKey === wSpec.modelKey) {
         ensureWeaponModel(wSpec.modelKey);
-        const gltfMesh = buildDownloadedWeaponMesh({ ...wSpec, targetLength: (wSpec.targetLength || 1.0) * 0.86 }, 1);
+        const gltfMesh = buildDownloadedWeaponMesh({ ...wSpec, targetLength: (wSpec.targetLength || 1.0) * 1.05 }, 1);
         if (gltfMesh) {
           while (handle.swordGroup.children.length) handle.swordGroup.remove(handle.swordGroup.children[0]);
           handle.swordGroup.add(gltfMesh);
@@ -237,6 +248,44 @@ export function createEnemySystem(scene, colliders) {
     legR.castShadow = true;
     group.add(legL, legR);
 
+    // Samurai Armor Accents: Kabuto crest / Jimgasa war-hat, kusazuri waist belt, quiver & scabbard
+    const belt = new THREE.Mesh(beltGeom, s.style === 'hybrid' ? kabutoGoldMat : trimMat);
+    belt.position.y = 0.68;
+    group.add(belt);
+    if (s.style === 'bow') {
+      const hat = new THREE.Mesh(jimgasaGeom, jimgasaMat);
+      hat.position.y = 1.62;
+      group.add(hat);
+      const quiver = new THREE.Mesh(quiverGeom, bowWoodMat);
+      quiver.position.set(-0.12, 1.02, -0.18);
+      quiver.rotation.z = 0.38;
+      group.add(quiver);
+    } else {
+      const helmBrim = new THREE.Mesh(kabutoBrimGeom, bodyMat);
+      helmBrim.position.set(0, 1.49, -0.02);
+      const crestMat = s.style === 'hybrid' ? kabutoGoldMat : trimMat;
+      const hornL = new THREE.Mesh(kabutoCrestGeom, crestMat);
+      hornL.position.set(-0.07, 1.62, 0.11);
+      hornL.rotation.z = 0.45;
+      const hornR = new THREE.Mesh(kabutoCrestGeom, crestMat);
+      hornR.position.set(0.07, 1.62, 0.11);
+      hornR.rotation.z = -0.45;
+      const saya = new THREE.Mesh(sayaGeom, hiltMat);
+      saya.position.set(0.22, 0.72, -0.04);
+      saya.rotation.set(1.15, 0, -0.12);
+      group.add(helmBrim, hornL, hornR, saya);
+    }
+
+    // Diegetic overhead HP bar (hidden cleanly at full HP, shown when damaged)
+    const hpBarGroup = new THREE.Group();
+    hpBarGroup.position.set(0, 1.86, 0);
+    hpBarGroup.visible = false;
+    const hpBg = new THREE.Mesh(hpBarGeom, hpBgMat);
+    const hpFill = new THREE.Mesh(hpBarGeom, hpFillMat);
+    hpFill.position.z = 0.004;
+    hpBarGroup.add(hpBg, hpFill);
+    group.add(hpBarGroup);
+
     // Right Arm + Randomized 3D Weapon (Katana, Twin Daggers, Odachi, Estoc, Battle Axe, War Hammer, Saber, or Mace)
     const rArmPivot = new THREE.Group();
     rArmPivot.position.set(-0.27, 1.15, 0);
@@ -297,6 +346,8 @@ export function createEnemySystem(scene, colliders) {
       katanaBladeMat,
       eCoreMat,
       splatRing,
+      hpBarGroup,
+      hpFill,
       style: s.style,
       weaponId: wId,
       weaponName: wSpec.name,
@@ -449,6 +500,9 @@ export function createEnemySystem(scene, colliders) {
           e.group.visible = true;
           e.splatRing.visible = false;
           e.bowArrow.visible = false;
+          e.hpBarGroup.visible = false;
+          e.hpFill.scale.x = 1;
+          e.hpFill.position.x = 0;
         }
         continue;
       }
@@ -670,12 +724,21 @@ export function createEnemySystem(scene, colliders) {
         e.rArmPivot.rotation.set(-2.35 + sProg * 3.15, 0.35 * sProg, -0.2);
         if (e.weaponId === 'twin') e.lArmPivot.rotation.set(-1.95 + sProg * 2.8, -0.3 * sProg, 0.2);
       } else {
-        e.rArmPivot.rotation.set(-0.35 - walkSwing * 0.4, 0, -0.15);
+        e.rArmPivot.rotation.set(-0.58 - walkSwing * 0.35, 0.14, -0.20);
         if (e.bowDraw > 0) {
           e.lArmPivot.rotation.set(-1.42, -0.2, 0.12);
         } else {
           e.lArmPivot.rotation.set(-0.2 + walkSwing * 0.4, 0, 0.15);
         }
+      }
+
+      if (e.hp < e.maxHp) {
+        e.hpBarGroup.visible = true;
+        const pct = Math.max(0.05, e.hp / e.maxHp);
+        e.hpFill.scale.x = pct;
+        e.hpFill.position.x = -(1 - pct) * 0.28;
+      } else {
+        e.hpBarGroup.visible = false;
       }
 
       if (e.splatted) {

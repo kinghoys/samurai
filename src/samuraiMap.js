@@ -63,7 +63,9 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     { name: 'east_coast', x: 375, z: -10, streamRadius: 165, visRadius: 195, loaded: false, deferred: [], group: new THREE.Group() },
   ];
   for (const s of sectors) {
+    s.group.name = s.name;
     s.detailGroup = new THREE.Group();
+    s.detailGroup.name = `${s.name}_detail`;
     s.group.add(s.detailGroup);
     s.group.visible = s.name === 'center' || s.name === 'south';
     mapGroup.add(s.group);
@@ -447,6 +449,14 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   const waterUniforms = {
     uWaterTime: { value: 0 },
     uWaterNorm: { value: waterNormalsTex },
+    uWaterSunDir: { value: new THREE.Vector3(0.46, 0.72, 0.36).normalize() },
+    uWaterDeep: { value: new THREE.Color(0.05, 0.26, 0.33) },
+    uWaterSkyRefl: { value: new THREE.Color(0.48, 0.74, 0.87) },
+    uWaterSpecColor: { value: new THREE.Color(0.95, 0.92, 0.82) },
+    uOceanDeep: { value: new THREE.Color(0.032, 0.18, 0.28) },
+    uOceanShallow: { value: new THREE.Color(0.075, 0.35, 0.41) },
+    uOceanSkyRefl: { value: new THREE.Color(0.42, 0.64, 0.76) },
+    uWaterNight: { value: 0.0 },
   };
   const matWater = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -459,6 +469,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   matWater.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
     shader.uniforms.uWaterNorm = waterUniforms.uWaterNorm;
+    shader.uniforms.uWaterSunDir = waterUniforms.uWaterSunDir;
+    shader.uniforms.uWaterDeep = waterUniforms.uWaterDeep;
+    shader.uniforms.uWaterSkyRefl = waterUniforms.uWaterSkyRefl;
+    shader.uniforms.uWaterSpecColor = waterUniforms.uWaterSpecColor;
+    shader.uniforms.uWaterNight = waterUniforms.uWaterNight;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -483,6 +498,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         `#include <common>
         uniform float uWaterTime;
         uniform sampler2D uWaterNorm;
+        uniform vec3 uWaterSunDir;
+        uniform vec3 uWaterDeep;
+        uniform vec3 uWaterSkyRefl;
+        uniform vec3 uWaterSpecColor;
+        uniform float uWaterNight;
         varying float vShoreDist;
         varying vec3 vWaterWorld;
         ${WATER_WAVE_GLSL_COMMON}`
@@ -497,17 +517,16 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         vec3 wNorm = normalize(waveN + vec3((n1.x + n2.x) * 0.36, 0.0, (n1.y + n2.y) * 0.36));
         vec3 viewDirW = normalize(cameraPosition - vWaterWorld);
         float fresnel = pow(1.0 - clamp(dot(wNorm, viewDirW), 0.0, 1.0), 2.8);
-        vec3 sunDirW = normalize(vec3(0.46, 0.72, 0.36));
+        vec3 sunDirW = normalize(uWaterSunDir);
         float sunSpec = pow(max(dot(reflect(-viewDirW, wNorm), sunDirW), 0.0), 68.0);
-        vec3 deepWater = vec3(0.05, 0.26, 0.33);
-        vec3 skyRefl = vec3(0.48, 0.74, 0.87);
-        vec3 wColor = mix(deepWater, skyRefl, clamp(fresnel * 0.88 + 0.14, 0.0, 1.0));
+        vec3 wColor = mix(uWaterDeep, uWaterSkyRefl, clamp(fresnel * 0.88 + 0.14, 0.0, 1.0));
         float plungeDist = length(vWaterWorld.xz - vec2(46.8, -9.2));
         float plungeFoam = (1.0 - smoothstep(1.2, 4.4, plungeDist)) * (0.35 + 0.35 * sin(plungeDist * 4.5 - uWaterTime * 5.2));
         float shoreBand = 1.0 - smoothstep(0.05, 1.35, vShoreDist);
         float shoreFoam = shoreBand * (0.45 + 0.45 * sin(vShoreDist * 6.5 - uWaterTime * 3.8 + vWaterWorld.x * 0.65));
         float totalFoam = clamp(max(plungeFoam, shoreFoam * 0.85), 0.0, 0.85);
-        wColor += vec3(0.95, 0.92, 0.82) * sunSpec * 1.1 + vec3(0.86, 0.96, 1.0) * totalFoam;
+        vec3 foamTint = mix(vec3(0.86, 0.96, 1.0), vec3(0.32, 0.40, 0.56), uWaterNight * 0.82);
+        wColor += uWaterSpecColor * sunSpec * 1.1 + foamTint * totalFoam;
         diffuseColor.rgb *= wColor;
         diffuseColor.a = clamp(0.42 + fresnel * 0.36 + totalFoam * 0.28, 0.40, 0.88);`
       );
@@ -549,6 +568,12 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   matOcean.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
     shader.uniforms.uWaterNorm = waterUniforms.uWaterNorm;
+    shader.uniforms.uWaterSunDir = waterUniforms.uWaterSunDir;
+    shader.uniforms.uOceanDeep = waterUniforms.uOceanDeep;
+    shader.uniforms.uOceanShallow = waterUniforms.uOceanShallow;
+    shader.uniforms.uOceanSkyRefl = waterUniforms.uOceanSkyRefl;
+    shader.uniforms.uWaterSpecColor = waterUniforms.uWaterSpecColor;
+    shader.uniforms.uWaterNight = waterUniforms.uWaterNight;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -570,6 +595,12 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         `#include <common>
         uniform float uWaterTime;
         uniform sampler2D uWaterNorm;
+        uniform vec3 uWaterSunDir;
+        uniform vec3 uOceanDeep;
+        uniform vec3 uOceanShallow;
+        uniform vec3 uOceanSkyRefl;
+        uniform vec3 uWaterSpecColor;
+        uniform float uWaterNight;
         varying vec3 vOceanWorld;
         ${WATER_WAVE_GLSL_COMMON}`
       )
@@ -583,7 +614,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         vec3 oNorm = normalize(oWaveN + vec3((on1.x + on2.x) * 0.34, 0.0, (on1.y + on2.y) * 0.34));
         vec3 oView = normalize(cameraPosition - vOceanWorld);
         float oFresnel = pow(1.0 - clamp(dot(oNorm, oView), 0.0, 1.0), 3.0);
-        vec3 oSunDir = normalize(vec3(0.46, 0.72, 0.36));
+        vec3 oSunDir = normalize(uWaterSunDir);
         float oSpec = pow(max(dot(reflect(-oView, oNorm), oSunDir), 0.0), 128.0);
         float dxCoast = max(-266.0 - vOceanWorld.x, vOceanWorld.x - 348.0);
         float dzCoast = max(-246.0 - vOceanWorld.z, vOceanWorld.z - 226.0);
@@ -592,12 +623,10 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         float surfMask = 1.0 - smoothstep(0.0, 5.2, abs(coastDist + shoreWaveBreak));
         float surfFoam = surfMask * (0.35 + 0.35 * sin(coastDist * 1.4 - uWaterTime * 3.0 + shoreWaveBreak * 2.0));
         float crestFoam = smoothstep(0.76, 0.96, on1.x * 0.5 + on2.y * 0.5) * 0.14;
-        vec3 deepSea = vec3(0.032, 0.18, 0.28);
-        vec3 shallowTurquoise = vec3(0.075, 0.35, 0.41);
-        vec3 baseSea = mix(deepSea, shallowTurquoise, surfMask * 0.72);
-        vec3 skyOceanRefl = vec3(0.42, 0.64, 0.76);
-        vec3 oCol = mix(baseSea, skyOceanRefl, clamp(oFresnel * 0.78 + 0.10, 0.0, 1.0));
-        oCol += vec3(0.95, 0.92, 0.84) * oSpec * 0.34 + vec3(0.86, 0.95, 0.99) * clamp(max(surfFoam * 0.48, crestFoam), 0.0, 0.72);
+        vec3 baseSea = mix(uOceanDeep, uOceanShallow, surfMask * 0.72);
+        vec3 oCol = mix(baseSea, uOceanSkyRefl, clamp(oFresnel * 0.78 + 0.10, 0.0, 1.0));
+        vec3 oFoamTint = mix(vec3(0.86, 0.95, 0.99), vec3(0.30, 0.38, 0.55), uWaterNight * 0.82);
+        oCol += uWaterSpecColor * oSpec * 0.34 + oFoamTint * clamp(max(surfFoam * 0.48, crestFoam), 0.0, 0.72);
         diffuseColor.rgb *= oCol;`
       );
   };
@@ -1048,45 +1077,84 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     { minX: 18.5, maxX: 29.5, minZ: 112.0, maxZ: 158.0, floorY: -1.70 },  // South Market Harbour Canal
     { minX: 84.0, maxX: 174.0, minZ: 66.0, maxZ: 118.0, floorY: -1.75 },  // South-East Naval Cove Bay
     { minX: 160.0, maxX: 172.0, minZ: 118.0, maxZ: 158.0, floorY: -1.75 }, // East Shipyard Ocean Canal
-    { minX: -72.0, maxX: 168.0, minZ: 158.0, maxZ: 204.0, floorY: -1.85 }, // Far South Grand Commercial Port Harbour (joins Ocean!)
+    { minX: -72.0, maxX: 172.0, minZ: 158.0, maxZ: 204.0, floorY: -1.85 }, // Far South Grand Commercial Port Harbour (joins East Canal & Ocean cleanly!)
   ];
   buildTerrainWithWaterBasins(-244, 326, -224, 204, waterBasins);
   addBoxVisual(-244.6, 326.6, -2.6, -2.0, -224.6, 204.6, matRim, { tileSize: 8, solid: false });
 
-  // 360-degree Coastal Region Sandy Beaches, Seabed Shelf & Endless Pelagic Ocean Sea
-  function addCoastalBeachSegment(x0, x1, z0, z1, slopeDir, walkBand = 16.0) {
-    const w = x1 - x0;
-    const d = z1 - z0;
-    const segX = Math.max(8, Math.min(44, Math.round(w / 10)));
-    const segZ = Math.max(8, Math.min(44, Math.round(d / 10)));
+  // 360-degree Coastal Region Sandy Beaches, Seabed Shelf & Endless Pelagic Ocean Sea (overlap island edge + tapered canal mouths -> ZERO seams or square slabs!)
+  function addCoastalBeachSegment(x0, x1, z0, z1, slopeDir, walkBand = 16.0, { taperMin = 0, taperMax = 0 } = {}) {
+    const rimOverlap = 1.6;
+    const mx0 = slopeDir === 'E' ? x0 - rimOverlap : x0;
+    const mx1 = slopeDir === 'W' ? x1 + rimOverlap : x1;
+    const mz0 = slopeDir === 'S' ? z0 - rimOverlap : z0;
+    const mz1 = slopeDir === 'N' ? z1 + rimOverlap : z1;
+    const w = mx1 - mx0;
+    const d = mz1 - mz0;
+    const segX = Math.max(10, Math.min(64, Math.round(w / 7)));
+    const segZ = Math.max(10, Math.min(64, Math.round(d / 7)));
     const geom = new THREE.PlaneGeometry(w, d, segX, segZ);
     geom.rotateX(-Math.PI * 0.5);
     const pos = geom.attributes.position;
+    const smoothstep = (e0, e1, v) => {
+      const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
     for (let i = 0; i < pos.count; i++) {
       const lx = pos.getX(i);
       const lz = pos.getZ(i);
-      const wx = (x0 + x1) * 0.5 + lx;
-      const wz = (z0 + z1) * 0.5 + lz;
+      const wx = (mx0 + mx1) * 0.5 + lx;
+      const wz = (mz0 + mz1) * 0.5 + lz;
       let distOut = 0;
-      if (slopeDir === 'N') distOut = Math.max(0, z1 - wz);
-      else if (slopeDir === 'S') distOut = Math.max(0, wz - z0);
-      else if (slopeDir === 'W') distOut = Math.max(0, x1 - wx);
-      else if (slopeDir === 'E') distOut = Math.max(0, wx - x0);
-      else if (slopeDir === 'CORNER') {
-        const dx = wx < x0 + w * 0.5 ? (x1 - wx) : (wx - x0);
-        const dz = wz < z0 + d * 0.5 ? (z1 - wz) : (wz - z0);
+      let inDist = 0;
+      if (slopeDir === 'N') {
+        distOut = Math.max(0, z1 - wz);
+        inDist = Math.max(0, wz - z1);
+      } else if (slopeDir === 'S') {
+        distOut = Math.max(0, wz - z0);
+        inDist = Math.max(0, z0 - wz);
+      } else if (slopeDir === 'W') {
+        distOut = Math.max(0, x1 - wx);
+        inDist = Math.max(0, wx - x1);
+      } else if (slopeDir === 'E') {
+        distOut = Math.max(0, wx - x0);
+        inDist = Math.max(0, x0 - wx);
+      } else if (slopeDir === 'CORNER') {
+        const dx = wx < x0 + (x1 - x0) * 0.5 ? (x1 - wx) : (wx - x0);
+        const dz = wz < z0 + (z1 - z0) * 0.5 ? (z1 - wz) : (wz - z0);
         distOut = Math.max(0, Math.min(dx, dz));
       }
-      const span = slopeDir === 'W' || slopeDir === 'E' ? w : d;
+      const span = slopeDir === 'W' || slopeDir === 'E' ? (x1 - x0) : (z1 - z0);
       const t = Math.min(1.0, distOut / Math.max(1.0, span));
-      const dune = Math.sin(wx * 0.09 + wz * 0.07) * 0.055 * (1.0 - t);
-      // Inner 16m gentle dry beach berm (~0.065..0.24m), always >= 0.06m so ocean y=0.02 NEVER pokes through sand seams
-      const elev = t < 0.36 ? Math.max(0.06, 0.065 + Math.sin((t / 0.36) * Math.PI) * 0.16 + dune) : 0.065 - ((t - 0.36) / 0.64) * 1.48;
+      const dune = Math.sin(wx * 0.09 + wz * 0.07) * 0.05 * (1.0 - t);
+      let elev;
+      if (inDist > 0) {
+        const rimBase = Math.max(0.11, 0.14 + dune);
+        elev = rimBase * (1.0 - smoothstep(0, rimOverlap, inDist)) + 0.004;
+      } else {
+        // Keep dry berm clearly above ocean wave peaks (0.02 + 0.08m) so zero blue ocean triangles poke through sand!
+        elev = t < 0.38 ? Math.max(0.12, 0.14 + Math.sin((t / 0.38) * Math.PI) * 0.16 + dune) : 0.14 - ((t - 0.38) / 0.62) * 1.62;
+      }
+      // Smoothly taper beach ends down below water near canal/harbor mouths so no square sandy edge sticks into waves!
+      let mouthMul = 1.0;
+      if (taperMin > 0) {
+        const axisCoord = (slopeDir === 'W' || slopeDir === 'E') ? wz : wx;
+        const axisStart = (slopeDir === 'W' || slopeDir === 'E') ? z0 : x0;
+        mouthMul = Math.min(mouthMul, smoothstep(axisStart, axisStart + taperMin, axisCoord));
+      }
+      if (taperMax > 0) {
+        const axisCoord = (slopeDir === 'W' || slopeDir === 'E') ? wz : wx;
+        const axisEnd = (slopeDir === 'W' || slopeDir === 'E') ? z1 : x1;
+        mouthMul = Math.min(mouthMul, smoothstep(axisEnd, axisEnd - taperMax, axisCoord));
+      }
+      if (mouthMul < 1.0) {
+        elev = -1.42 + (elev - (-1.42)) * mouthMul;
+      }
       pos.setY(i, elev);
     }
     geom.computeVertexNormals();
     const mesh = new THREE.Mesh(geom, matCoastSand);
-    mesh.position.set((x0 + x1) * 0.5, 0, (z0 + z1) * 0.5);
+    mesh.position.set((mx0 + mx1) * 0.5, 0, (mz0 + mz1) * 0.5);
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
@@ -1094,21 +1162,21 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
     // Walkable dry sand beach collider strip right outside island borders
     if (walkBand > 0) {
-      if (slopeDir === 'N') pushCollider({ type: 'box', minX: x0, maxX: x1, minY: -0.5, maxY: 0.03, minZ: z1 - walkBand, maxZ: z1 });
-      if (slopeDir === 'S') pushCollider({ type: 'box', minX: x0, maxX: x1, minY: -0.5, maxY: 0.03, minZ: z0, maxZ: z0 + walkBand });
-      if (slopeDir === 'W') pushCollider({ type: 'box', minX: x1 - walkBand, maxX: x1, minY: -0.5, maxY: 0.03, minZ: z0, maxZ: z1 });
-      if (slopeDir === 'E') pushCollider({ type: 'box', minX: x0, maxX: x0 + walkBand, minY: -0.5, maxY: 0.03, minZ: z0, maxZ: z1 });
+      if (slopeDir === 'N') pushCollider({ type: 'box', minX: x0 + taperMin * 0.4, maxX: x1 - taperMax * 0.4, minY: -0.5, maxY: 0.03, minZ: z1 - walkBand, maxZ: z1 });
+      if (slopeDir === 'S') pushCollider({ type: 'box', minX: x0 + taperMin * 0.4, maxX: x1 - taperMax * 0.4, minY: -0.5, maxY: 0.03, minZ: z0, maxZ: z0 + walkBand });
+      if (slopeDir === 'W') pushCollider({ type: 'box', minX: x1 - walkBand, maxX: x1, minY: -0.5, maxY: 0.03, minZ: z0 + taperMin * 0.4, maxZ: z1 - taperMax * 0.4 });
+      if (slopeDir === 'E') pushCollider({ type: 'box', minX: x0, maxX: x0 + walkBand, minY: -0.5, maxY: 0.03, minZ: z0 + taperMin * 0.4, maxZ: z1 - taperMax * 0.4 });
     }
   }
 
   // Coastal Sand Beaches wrapping island borders cleanly around all 4 Ocean Mouths
-  addCoastalBeachSegment(-244.0, -60.0, -266.0, -224.0, 'N', 16.0);  // North-West Beach
-  addCoastalBeachSegment(-46.0, 326.0, -266.0, -224.0, 'N', 16.0);   // North-East Beach
-  addCoastalBeachSegment(-286.0, -244.0, -224.0, 31.2, 'W', 16.0);   // West-North Beach
-  addCoastalBeachSegment(-286.0, -244.0, 35.8, 204.0, 'W', 16.0);    // West-South Beach
-  addCoastalBeachSegment(326.0, 368.0, -224.0, 204.0, 'E', 16.0);    // East Grand Coast Beach
-  addCoastalBeachSegment(-244.0, -74.0, 204.0, 246.0, 'S', 16.0);    // South-West Coastal Beach
-  addCoastalBeachSegment(170.0, 326.0, 204.0, 246.0, 'S', 16.0);     // South-East Coastal Beach
+  addCoastalBeachSegment(-244.0, -58.0, -266.0, -224.0, 'N', 16.0, { taperMax: 6.5 });  // North-West Beach
+  addCoastalBeachSegment(-48.0, 326.0, -266.0, -224.0, 'N', 16.0, { taperMin: 6.5 });   // North-East Beach
+  addCoastalBeachSegment(-286.0, -244.0, -224.0, 31.4, 'W', 16.0, { taperMax: 6.5 });   // West-North Beach
+  addCoastalBeachSegment(-286.0, -244.0, 35.6, 204.0, 'W', 16.0, { taperMin: 6.5 });    // West-South Beach
+  addCoastalBeachSegment(326.0, 368.0, -224.0, 204.0, 'E', 16.0);                       // East Grand Coast Beach
+  addCoastalBeachSegment(-244.0, -72.0, 204.0, 246.0, 'S', 16.0, { taperMax: 7.5 });    // South-West Coastal Beach
+  addCoastalBeachSegment(172.0, 326.0, 204.0, 246.0, 'S', 16.0, { taperMin: 8.5 });     // South-East Coastal Beach
   // Rounded sandy coastal corner coves (SE/SW/NE/NW)
   addCoastalBeachSegment(-286.0, -244.0, -266.0, -224.0, 'CORNER', 0);
   addCoastalBeachSegment(326.0, 368.0, -266.0, -224.0, 'CORNER', 0);
@@ -1126,7 +1194,10 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   createOceanPlane(920, 1108, 1126, 0.02, -10, 10, 14);    // Far East Horizon Ocean
 
   // Helper: Medieval Stone Road segment with chiseled flanking stone curb borders
+  const roadRects = [];
+  const bridgeAnchors = [];
   function addStoneRoad(minX, maxX, minZ, maxZ, curbAxis = 'x', h = 0.055) {
+    roadRects.push({ minX, maxX, minZ, maxZ, curbAxis, h });
     addBoxVisual(minX, maxX, 0, h, minZ, maxZ, matCobbleRoad, { tileSize: 2.3, solid: false });
     const cw = 0.28;
     const ch = h + 0.045;
@@ -1141,6 +1212,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
   // Helper: High-Clearance Arched Canal Bridge (deckY >= 2.10m so 2-person boats sail cleanly underneath!)
   function addHighCanalBridge(axis, c0, c1, cross0, cross1, deckY = 2.15, rampLen = 4.2) {
+    bridgeAnchors.push({ axis, c0, c1, cross0, cross1, deckY });
     const span = c1 - c0;
     const inner0 = c0 + Math.min(rampLen, span * 0.28);
     const inner1 = c1 - Math.min(rampLen, span * 0.28);
@@ -1247,15 +1319,70 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   let corePendingCount = 0;
   let prefetchCounter = 0;
 
-  // 2 Pooled PointLight slots tracking nearest campfires/sanctuaries (3x cheaper fragment shading than 6 global lights)
+  // 3 Pooled PointLight slots tracking nearest street lamps, houses & campfires cleanly (fast fragment shading + rich night glow)
   const lightAnchors = [];
-  const pooledLights = [
-    new THREE.PointLight(0xff9b42, 0, 18, 1.4),
-    new THREE.PointLight(0xff9b42, 0, 18, 1.4),
-  ];
-  mapGroup.add(pooledLights[0], pooledLights[1]);
-  function registerLightAnchor(x, y, z, color, intensity, distance, decay) {
-    lightAnchors.push({ x, y, z, color, intensity, distance, decay });
+  const POOL_LIGHT_COUNT = 3;
+  const pooledLights = [];
+  for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
+    const pl = new THREE.PointLight(0xff9b42, 0, 26, 1.35);
+    pooledLights.push(pl);
+    mapGroup.add(pl);
+  }
+  function registerLightAnchor(x, y, z, color, intensity, distance, decay, nightBoost = true) {
+    lightAnchors.push({ x, y, z, color, intensity, distance, decay, nightBoost });
+  }
+
+  // Instanced warm lantern bulbs + additive soft glow halos + instanced street washi paper shades (only 4 draw calls total across 200+ lamps!)
+  const lampGlows = [];
+  const lampBulbMats = [];
+  const lampHaloMats = [];
+  const instLanternPaperMats = [];
+  const instLanternCapMats = [];
+  const houseAnchors = [];
+  const nightGlowMats = new Map();
+  const beaconGlowMats = [];
+  const boatLanternMats = [];
+  let nightGlowFactor = 0;
+  const lampDummy = new THREE.Object3D();
+  const matLampBulb = new THREE.MeshStandardMaterial({
+    color: 0xffebd0,
+    emissive: new THREE.Color(0xff9f38),
+    emissiveIntensity: 0.16,
+    roughness: 0.25,
+    metalness: 0.0,
+  });
+  const matLanternPaper = new THREE.MeshStandardMaterial({
+    color: 0xf6e6c8,
+    emissive: new THREE.Color(0xff9a34),
+    emissiveIntensity: 0.10,
+    roughness: 0.72,
+    metalness: 0.0,
+  });
+  const matLampHalo = new THREE.MeshBasicMaterial({
+    color: 0xff9a34,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+  });
+  function registerLampGlow(x, y, z, { scale = 1.0, intensity = 5.4, distance = 22, registerPool = true } = {}) {
+    for (let i = 0; i < lampGlows.length; i++) {
+      const g = lampGlows[i];
+      if (Math.abs(g.x - x) < 0.6 && Math.abs(g.z - z) < 0.6 && Math.abs(g.y - y) < 0.9) return;
+    }
+    lampGlows.push({ x, y, z, scale });
+    lampDummy.rotation.set(0, 0, 0);
+    lampDummy.position.set(x, y, z);
+    lampDummy.scale.setScalar(scale);
+    lampDummy.updateMatrix();
+    lampBulbMats.push(lampDummy.matrix.clone());
+    lampDummy.scale.setScalar(scale);
+    lampDummy.updateMatrix();
+    lampHaloMats.push(lampDummy.matrix.clone());
+    if (registerPool) {
+      registerLightAnchor(x, y + 0.15, z, 0xff9e3e, intensity, distance, 1.45, true);
+    }
   }
 
   function pumpFetchQueue() {
@@ -1499,10 +1626,36 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         new THREE.Vector3(worldBox.maxX + offX, worldBox.maxY + dy, worldBox.maxZ + offZ)
       );
 
+      const isLampAsset = /Lamp|lantern|chandelier|diya/i.test(url);
+      const isHouseAsset = /ryokan|house_traditional|chinese_house|samurai_townhouse|bamboo_retreat|feudal_timber|chinese_farm_house/i.test(url);
       obj.traverse((ch) => {
         if (ch.isMesh) {
           ch.castShadow = allowCast;
           ch.receiveShadow = true;
+          if (isLampAsset || isHouseAsset) {
+            const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+            for (const m of mats) {
+              if (!m || nightGlowMats.has(m)) continue;
+              const nm = `${m.name || ''} ${ch.name || ''}`;
+              const isWindowOrLampPart = isLampAsset
+                ? (/paper|glass|glow|light|lamp|shade|candle|flame|washi|emissive|lattice|rice|core|lantern/i.test(nm) ||
+                    (m.emissiveIntensity > 0) ||
+                    (m.color && m.color.r > 0.56 && m.color.g > 0.42 && !/wood|iron|metal|stone|dark|bark|rock/i.test(nm)))
+                : /window|shoji|glass|paper|glow|lamp|lantern|screen|door_paper/i.test(nm);
+              if (isWindowOrLampPart) {
+                const maxEm = isLampAsset ? 1.85 : 1.45;
+                nightGlowMats.set(m, {
+                  baseColor: m.emissive ? m.emissive.clone() : new THREE.Color(0xff9c38),
+                  baseIntensity: m.emissiveIntensity || 0.08,
+                  maxIntensity: maxEm,
+                });
+                if (!m.emissive || (m.emissive.r + m.emissive.g + m.emissive.b) < 0.05) {
+                  m.emissive = new THREE.Color(isLampAsset ? 0xff9f3c : 0xffa64a);
+                }
+                m.emissiveIntensity = THREE.MathUtils.lerp(m.emissiveIntensity || 0.08, maxEm, nightGlowFactor);
+              }
+            }
+          }
         }
         if (!meta.hasSkin && !ch.isBone) {
           ch.matrixAutoUpdate = false;
@@ -1638,7 +1791,20 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   }
 
   function placeGltfAsset(url, opts = {}) {
-    const { x = 0, z = 0 } = opts;
+    const { x = 0, y = 0, z = 0, rotY = 0, targetHeight = null } = opts;
+    if (/stone_toro_lantern/i.test(url)) {
+      registerLampGlow(x, y + (targetHeight || 2.15) * 0.72, z, { scale: 0.92, intensity: 5.2, distance: 22 });
+    } else if (/wooden_lantern_01/i.test(url)) {
+      registerLampGlow(x, y + (targetHeight || 0.62) * 0.54, z, { scale: 0.65, intensity: 4.4, distance: 18 });
+    } else if (/chinese_chandelier|lantern_chandelier/i.test(url)) {
+      registerLampGlow(x, y + (targetHeight || 1.05) * 0.45, z, { scale: 1.05, intensity: 5.8, distance: 22 });
+    } else if (/brass_diya|Lantern_01/i.test(url)) {
+      registerLampGlow(x, y + (targetHeight || 0.45) * 0.55, z, { scale: 0.55, intensity: 3.8, distance: 15 });
+    } else if (/Lamp0|OutterLamp/i.test(url)) {
+      registerLampGlow(x, y + (targetHeight || 0.95) * 0.48, z, { scale: 0.92, intensity: 5.2, distance: 22 });
+    } else if (/ryokan|house_traditional|chinese_house|samurai_townhouse|bamboo_retreat|feudal_timber|chinese_farm_house/i.test(url)) {
+      houseAnchors.push({ url, x, y, z, rotY, targetHeight: targetHeight || 6.2 });
+    }
     const chunk = getTargetChunk(x, z);
     return new Promise((resolve) => {
       if (chunk.loaded) {
@@ -1732,15 +1898,22 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     placeGltfAsset('/models/world/torii_gate_grand.glb', { x, y: 0, z, rotY, targetHeight: 5.0 * scale, collide: 'trimesh' });
   }
 
-  // True 360-degree closed, varied natural stone & cliff formations (deterministic spatial variation across 8 PBR rock GLBs)
+  // True 360-degree solid volumetric boulder & rock formations (ZERO 1-sided cliff face strips or flat pancake shells!)
   const cliffRockVariants = [
-    { url: '/models/rocks/cliff_slope_01.glb', hMul: 0.96, sink: -0.24 },
-    { url: '/models/rocks/cliff_crag_01.glb', hMul: 0.78, sink: -0.24 },
-    { url: '/models/rocks/boulder_granite_04.glb', hMul: 0.84, sink: -0.22 },
-    { url: '/models/rocks/cliff_crag_02.glb', hMul: 0.66, sink: -0.26 },
-    { url: '/models/rocks/boulder_granite_03.glb', hMul: 0.68, sink: -0.20 },
-    { url: '/models/rocks/coast_crag_01.glb', hMul: 0.42, sink: -0.18 },
+    { url: '/models/rocks/boulder_granite_04.glb', hMul: 0.88, sink: -0.36 },
+    { url: '/models/rocks/boulder_granite_03.glb', hMul: 0.74, sink: -0.34 },
+    { url: '/models/rocks/boulder_granite_05.glb', hMul: 0.82, sink: -0.36 },
+    { url: '/models/rocks/boulder_moss_07.glb', hMul: 0.76, sink: -0.34 },
   ];
+  function getCoastGroundSink(x, z, baseSink = -0.32) {
+    const dx = x < -244 ? (-244 - x) : (x > 326 ? (x - 326) : 0);
+    const dz = z < -224 ? (-224 - z) : (z > 204 ? (z - 204) : 0);
+    const out = Math.max(dx, dz);
+    if (out <= 0) return baseSink;
+    const t = Math.min(1.0, out / 42.0);
+    const beachY = t < 0.38 ? 0.12 : 0.14 - ((t - 0.38) / 0.62) * 1.62;
+    return +(Math.min(baseSink, beachY - 0.48)).toFixed(2);
+  }
   const accentRockNodes = [
     'rock_moss_set_01_rock02',
     'rock_moss_set_02_rock09',
@@ -1757,7 +1930,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     const scaledH = +(targetHeight * v.hMul).toFixed(2);
     placeGltfAsset(v.url, {
       x,
-      y: v.sink,
+      y: getCoastGroundSink(x, z, v.sink),
       z,
       rotY,
       targetHeight: scaledH,
@@ -1766,26 +1939,32 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     const r = Math.max(2.1, targetHeight * 0.42);
     const nA = accentRockNodes[(hash + 1) % accentRockNodes.length];
     const nB = accentRockNodes[(hash + 4) % accentRockNodes.length];
+    const ax = x + Math.cos(rotY) * r;
+    const az = z - Math.sin(rotY) * r;
     placeMossBoulder(nA, {
-      x: x + Math.cos(rotY) * r,
-      y: -0.26,
-      z: z - Math.sin(rotY) * r,
+      x: ax,
+      y: getCoastGroundSink(ax, az, -0.26),
+      z: az,
       rotY: rotY + 0.85,
       targetHeight: +(targetHeight * 0.42).toFixed(2),
       collide: 'voxel',
     });
+    const bx = x - Math.cos(rotY) * r;
+    const bz = z + Math.sin(rotY) * r;
     placeGltfAsset('/models/rocks/boulder_granite_05.glb', {
-      x: x - Math.cos(rotY) * r,
-      y: -0.18,
-      z: z + Math.sin(rotY) * r,
+      x: bx,
+      y: getCoastGroundSink(bx, bz, -0.24),
+      z: bz,
       rotY: rotY - 0.9,
       targetHeight: +(Math.min(2.1, targetHeight * 0.30)).toFixed(2),
       collide: 'trimesh',
     });
+    const cx = x + Math.sin(rotY) * (r * 0.72);
+    const cz = z + Math.cos(rotY) * (r * 0.72);
     placeMossBoulder(nB, {
-      x: x + Math.sin(rotY) * (r * 0.72),
-      y: -0.22,
-      z: z + Math.cos(rotY) * (r * 0.72),
+      x: cx,
+      y: getCoastGroundSink(cx, cz, -0.24),
+      z: cz,
       rotY: rotY + 1.4,
       targetHeight: +(targetHeight * 0.32).toFixed(2),
       collide: 'voxel',
@@ -1806,11 +1985,13 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       new THREE.OctahedronGeometry(0.55, 0),
       new THREE.MeshBasicMaterial({ color: 0xffb347 })
     );
+    beaconGlowMats.push(beaconGlow.material);
     beaconGlow.position.set(cx, baseY + 9.75, cz);
     beaconGlow.matrixAutoUpdate = false;
     beaconGlow.updateMatrix();
     mapGroup.add(beaconGlow);
-    registerLightAnchor(cx, baseY + 9.9, cz, 0xffae42, 5.6, 22, 1.4);
+    registerLampGlow(cx, baseY + 9.75, cz, { scale: 1.55, intensity: 6.4, distance: 28, registerPool: false });
+    registerLightAnchor(cx, baseY + 9.9, cz, 0xffae42, 5.6, 24, 1.4, true);
     addJapaneseKawaraRoof(cx, baseY + 10.6, cz, 4.8, 4.8, { tiers: 1 });
   }
 
@@ -1838,7 +2019,49 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     lDummy.updateMatrix();
     lanternFootMats.push(lDummy.matrix.clone());
 
-    placeGltfAsset(url, { x: x + armDir * 0.48, y: baseY + postH - 1.55, z, targetHeight: 0.95, collide: 'box', colliderScale: 0.78 });
+    const lanternY = baseY + postH - 1.55;
+    registerLampGlow(x + armDir * 0.48, lanternY + 0.45, z, { scale: 1.0, intensity: 5.5, distance: 22 });
+    placeGltfAsset(url, { x: x + armDir * 0.48, y: lanternY, z, targetHeight: 0.95, collide: 'box', colliderScale: 0.78 });
+    addColliderBox(x, baseY, z, 0.48, postH, 0.48);
+  }
+
+  // Zero-draw-call instanced cedar street/house lantern (uses batched posts, arms, feet, glowing washi shade, roof cap & halo!)
+  function placeInstancedStandingLantern(x, baseY, z, { armDir = 1, postH = 2.68 } = {}) {
+    lDummy.rotation.set(0, 0, 0);
+    lDummy.position.set(x, baseY + postH * 0.5, z);
+    lDummy.scale.set(0.16, postH, 0.16);
+    lDummy.updateMatrix();
+    lanternPostMats.push(lDummy.matrix.clone());
+
+    lDummy.position.set(x + armDir * 0.28, baseY + postH - 0.12, z);
+    lDummy.scale.set(0.68, 0.12, 0.12);
+    lDummy.updateMatrix();
+    lanternArmMats.push(lDummy.matrix.clone());
+
+    lDummy.position.set(x, baseY + 0.12, z);
+    lDummy.scale.set(0.46, 0.24, 0.46);
+    lDummy.updateMatrix();
+    lanternFootMats.push(lDummy.matrix.clone());
+
+    const lx = x + armDir * 0.48;
+    const ly = baseY + postH - 0.62;
+    // Glowing washi paper box + dark cedar cap
+    lDummy.position.set(lx, ly, z);
+    lDummy.scale.set(0.36, 0.54, 0.36);
+    lDummy.updateMatrix();
+    instLanternPaperMats.push(lDummy.matrix.clone());
+
+    lDummy.position.set(lx, ly + 0.30, z);
+    lDummy.scale.set(0.52, 0.11, 0.52);
+    lDummy.updateMatrix();
+    instLanternCapMats.push(lDummy.matrix.clone());
+
+    lDummy.position.set(lx, ly - 0.30, z);
+    lDummy.scale.set(0.42, 0.08, 0.42);
+    lDummy.updateMatrix();
+    instLanternCapMats.push(lDummy.matrix.clone());
+
+    registerLampGlow(lx, ly, z, { scale: 1.05, intensity: 5.8, distance: 26 });
     addColliderBox(x, baseY, z, 0.48, postH, 0.48);
   }
 
@@ -2036,7 +2259,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   addBoxVisual(-22.5, -16.5, 0, 1.9, 20.0, 26.0, matStoneBlock, { tileSize: 3, solid: true });
   // Upper lookout tower deck (y=3.9m) + Roofed Timber Watchtower Canopy
   addBoxVisual(-21.6, -17.4, 1.9, 3.9, 20.9, 25.1, matDarkWood, { tileSize: 2, solid: true });
-  placeGltfAsset('/models/world/WoodPlatform.glb', { x: -19.5, y: 3.9, z: 23.0, targetHeight: 0.25, collide: 'box', colliderScale: 0.94 });
+  placeGltfAsset('/models/world/WoodPlatform.glb', { x: -19.5, y: 3.9, z: 23.0, scale: 0.85, collide: 'none' });
   for (const [cx, cz] of [[-21.3, 21.2], [-17.7, 21.2], [-21.3, 24.8], [-17.7, 24.8]]) {
     addBoxVisual(cx - 0.14, cx + 0.14, 3.9, 6.65, cz - 0.14, cz + 0.14, matCrimsonWood, { tileSize: 1.4, solid: true });
   }
@@ -2372,9 +2595,9 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   waterfallVeil.rotation.y = -Math.PI * 0.5;
   waterfallVeil.rotation.x = 0.65;
   mapGroup.add(waterfallVeil);
-  // Grounded granite cliff shoulders framing waterfall lip down to ground y=0 (zero floating boulders over grotto!)
-  placeGltfAsset('/models/rocks/cliff_slope_01.glb', { x: 52.8, y: -0.30, z: -14.2, rotY: 0.45, targetHeight: 6.4, collide: 'trimesh' });
-  placeGltfAsset('/models/rocks/boulder_granite_04.glb', { x: 52.8, y: -0.25, z: -4.4, rotY: -0.6, targetHeight: 5.2, collide: 'trimesh' });
+  // Grounded solid granite boulders framing waterfall lip down to ground y=0 (zero flat/hollow cliff faces or floating boulders!)
+  placeGltfAsset('/models/rocks/boulder_granite_05.glb', { x: 52.8, y: -0.35, z: -14.2, rotY: 0.45, targetHeight: 5.4, collide: 'trimesh' });
+  placeGltfAsset('/models/rocks/boulder_granite_04.glb', { x: 52.8, y: -0.30, z: -4.4, rotY: -0.6, targetHeight: 5.2, collide: 'trimesh' });
   placeGltfAsset('/models/rocks/boulder_moss_07.glb', { x: 47.4, y: -0.20, z: -15.2, rotY: 0.8, targetHeight: 1.6, collide: 'trimesh' });
   placeGltfAsset('/models/rocks/boulder_granite_05.glb', { x: 47.2, y: -0.18, z: -3.2, rotY: -0.5, targetHeight: 1.4, collide: 'trimesh' });
 
@@ -2444,7 +2667,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     placeGltfAsset('/models/fern_02/fern_02.gltf', { x: fx, y: 0, z: fz, rotY: ry, targetHeight: h });
   }
   for (const t of [
-    { url: '/models/world/Tree_01_Art.glb', x: 56.5, z: 25.5, rotY: 0.6, scale: 0.92 },
+    { url: '/models/world/Tree_01_Art.glb', x: 52.5, z: 37.5, rotY: 0.6, scale: 0.92 },
     { url: '/models/world/Tree_02_Art.glb', x: 62.5, z: 14.5, rotY: 1.8, scale: 0.9 },
     { url: '/models/world/Tree_03_Art.glb', x: 50.5, z: -20.5, rotY: 2.5, scale: 2.15 },
     { url: '/models/world/Tree_04_Art.glb', x: 62.5, z: -19.5, rotY: 0.9, scale: 0.9 },
@@ -2634,40 +2857,65 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   const bambooNodeMat = new THREE.MeshStandardMaterial({ color: 0x22461c, roughness: 0.74, metalness: 0.02 });
   const bambooLeafMat = new THREE.MeshStandardMaterial({ color: 0x4b9238, roughness: 0.68, side: THREE.DoubleSide });
   const leafCardGeom = new THREE.PlaneGeometry(1.15, 0.85);
+  const bDummy = new THREE.Object3D();
   function addBambooCluster(cx, cz, stalks = 5, radius = 0.85, height = 6.8) {
-    const grp = new THREE.Group();
-    grp.position.set(cx, 0, cz);
+    const culmGeoms = [];
+    const nodeGeoms = [];
+    const leafGeoms = [];
     for (let i = 0; i < stalks; i++) {
       const ang = (i / stalks) * Math.PI * 2 + (cx + cz) * 0.37;
       const dist = i === 0 ? 0.08 : 0.28 + ((i * 19) % 7) * 0.055;
       const sx = Math.cos(ang) * dist;
       const sz = Math.sin(ang) * dist;
       const h = height * (0.78 + ((i * 13) % 5) * 0.08);
-      const culm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, h, 6), bambooMat);
-      culm.position.set(sx, h * 0.5, sz);
-      culm.rotation.z = Math.sin(ang) * 0.045;
-      culm.rotation.x = Math.cos(ang) * 0.045;
-      culm.castShadow = true;
-      culm.receiveShadow = true;
-      grp.add(culm);
+      const culmG = new THREE.CylinderGeometry(0.06, 0.08, h, 6);
+      bDummy.position.set(sx, h * 0.5, sz);
+      bDummy.rotation.set(Math.cos(ang) * 0.045, 0, Math.sin(ang) * 0.045);
+      bDummy.scale.set(1, 1, 1);
+      bDummy.updateMatrix();
+      culmG.applyMatrix4(bDummy.matrix);
+      culmGeoms.push(culmG);
+
       for (let ny = 1.2; ny < h - 0.8; ny += 1.35) {
-        const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.045, 6), bambooNodeMat);
-        ring.position.set(sx, ny, sz);
-        grp.add(ring);
+        const ringG = new THREE.CylinderGeometry(0.072, 0.072, 0.045, 6);
+        bDummy.position.set(sx, ny, sz);
+        bDummy.rotation.set(0, 0, 0);
+        bDummy.updateMatrix();
+        ringG.applyMatrix4(bDummy.matrix);
+        nodeGeoms.push(ringG);
       }
-      // Graceful crossed arched leaf sprays instead of pyramid cones
       for (let bi = 0; bi < 3; bi++) {
-        const leaf = new THREE.Mesh(leafCardGeom, bambooLeafMat);
-        leaf.position.set(sx + Math.cos(ang + bi * 2.1) * 0.25, h - 0.45 - bi * 0.55, sz + Math.sin(ang + bi * 2.1) * 0.25);
-        leaf.rotation.set(0.45, ang + bi * 1.9, 0.35);
-        grp.add(leaf);
+        const leafG = leafCardGeom.clone();
+        bDummy.position.set(sx + Math.cos(ang + bi * 2.1) * 0.25, h - 0.45 - bi * 0.55, sz + Math.sin(ang + bi * 2.1) * 0.25);
+        bDummy.rotation.set(0.45, ang + bi * 1.9, 0.35);
+        bDummy.updateMatrix();
+        leafG.applyMatrix4(bDummy.matrix);
+        leafGeoms.push(leafG);
       }
     }
+    const sec = getTargetChunk(cx, cz).group;
+    const grp = new THREE.Group();
+    grp.position.set(cx, 0, cz);
+    const mCulm = mergeGeometries(culmGeoms, false);
+    if (mCulm) {
+      const culmMesh = new THREE.Mesh(mCulm, bambooMat);
+      culmMesh.castShadow = Math.abs(cx) < 200 && Math.abs(cz) < 180;
+      culmMesh.receiveShadow = true;
+      grp.add(culmMesh);
+    }
+    for (const g of culmGeoms) g.dispose();
+    const mNode = nodeGeoms.length ? mergeGeometries(nodeGeoms, false) : null;
+    if (mNode) grp.add(new THREE.Mesh(mNode, bambooNodeMat));
+    for (const g of nodeGeoms) g.dispose();
+    const mLeaf = leafGeoms.length ? mergeGeometries(leafGeoms, false) : null;
+    if (mLeaf) grp.add(new THREE.Mesh(mLeaf, bambooLeafMat));
+    for (const g of leafGeoms) g.dispose();
+
     grp.traverse((ch) => {
       ch.matrixAutoUpdate = false;
       ch.updateMatrix();
     });
-    mapGroup.add(grp);
+    sec.add(grp);
     const cr = radius * 0.72;
     pushCollider({
       type: 'cylinder',
@@ -2756,11 +3004,15 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   placeGltfAsset('/models/large_castle_door/large_castle_door_1k.gltf', { x: -2.9, y: 0, z: -57.2, rotY: 1.15, targetHeight: 4.0, collide: 'box', colliderScale: 0.9 });
   placeGltfAsset('/models/large_castle_door/large_castle_door_1k.gltf', { x: 2.9, y: 0, z: -57.2, rotY: -1.15, targetHeight: 4.0, collide: 'box', colliderScale: 0.9 });
 
-  // Corner Fortress Watch Towers (x = -19.5 & +19.5, z = -55.0, y = 6.2m + Climbable Kawara Roof)
+  // Corner Fortress Watch Towers (x = -19.5 & +19.5, z = -55.0, open deck y = 6.25m + 4 pillars + Kawara Roof at 9.80m!)
   for (const tx of [-19.5, 19.5]) {
     addBoxVisual(tx - 3.0, tx + 3.0, 0, 6.0, -58.0, -52.0, matStoneBlock, { tileSize: 2.8, solid: true });
     addBoxVisual(tx - 3.2, tx + 3.2, 6.0, 6.25, -58.2, -51.8, matDarkWood, { tileSize: 2.4, solid: true });
-    addJapaneseKawaraRoof(tx, 6.25, -55.0, 8.0, 7.8, { tiers: 1 });
+    for (const [px, pz] of [[tx - 2.6, -57.6], [tx + 2.6, -57.6], [tx - 2.6, -52.4], [tx + 2.6, -52.4]]) {
+      addBoxVisual(px - 0.18, px + 0.18, 6.25, 9.55, pz - 0.18, pz + 0.18, matCrimsonWood, { tileSize: 1.5, solid: true });
+    }
+    addBoxVisual(tx - 3.0, tx + 3.0, 9.55, 9.80, -58.0, -52.0, matDarkWood, { tileSize: 2.2, solid: true });
+    addJapaneseKawaraRoof(tx, 9.80, -55.0, 8.0, 7.8, { tiers: 1 });
     placeStandingLantern(tx, 6.25, -52.6, { url: '/models/world/Lamp02.glb', armDir: tx > 0 ? -1 : 1, postH: 2.35 });
   }
 
@@ -3842,8 +4094,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   placeGltfAsset('/models/wooden_barrels_01/wooden_barrels_01_1k.gltf', { x: 59.0, y: 0.35, z: 98.5, rotY: -0.4, targetHeight: 0.95, collide: 'box', colliderScale: 0.9 });
   placeGltfAsset('/models/cannon_01/cannon_01_1k.gltf', { x: 55.2, y: 0.35, z: 93.0, rotY: -Math.PI * 0.5, targetHeight: 1.0, collide: 'box', colliderScale: 0.9 });
   // Natural Southern Coastal Cliff Outcrops (varied solid PBR granite crags, zero repeated rock blocks!)
-  placeFullCliffOutcrop(9.5, 125.0, 0, 5.8);
+  placeMossBoulder('rock_moss_set_02_rock08', { x: 5.2, y: -0.25, z: 123.5, rotY: 0.4, targetHeight: 2.3, collide: 'trimesh' });
   placeFullCliffOutcrop(-24.0, 127.5, 0.25, 5.6);
+  // Chiseled stone canal curbs along South Market Canal banks
+  addBoxVisual(17.9, 18.5, -1.2, 0.16, 115.8, 142.8, matStoneBlock, { tileSize: 2.2, solid: false });
+  addBoxVisual(29.5, 30.1, -1.2, 0.16, 115.8, 142.8, matStoneBlock, { tileSize: 2.2, solid: false });
   placeStandingLantern(53.5, 0.35, 96.0, { url: '/models/world/Lamp04.glb', armDir: -1, postH: 2.6 });
 
   // -------------------------------------------------------
@@ -4198,7 +4453,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     [24.0, -160.0, -0.7, 7.2],
     [-34.0, -176.0, 1.1, 7.6],
     [34.0, -176.0, -1.2, 7.6],
-    [-48.0, -198.0, 0.3, 8.0],
+    [-64.0, -198.0, 0.3, 6.2],
     [48.0, -198.0, -0.4, 8.0],
   ]) {
     placeFullCliffOutcrop(cx, cz, ry, h);
@@ -4875,8 +5130,12 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   placeGltfAsset('/models/south/crimson_maple.glb', { x: 60.0, y: 0.0, z: 132.5, rotY: 0.4, targetHeight: 6.6, collide: 'trunk' });
   placeGltfAsset('/models/south/crimson_maple.glb', { x: 92.0, y: 0.0, z: 132.5, rotY: -0.5, targetHeight: 6.6, collide: 'trunk' });
 
-  // Central Wharf Mooring Props, Offshore Buoyant Merchant Galleon & Grand Harbour Water Plane (reaches Z = 204 Ocean!)
-  createWaterPlane(240.0, 46.0, 48.0, 0.04, 181.0);
+  // Central Wharf Mooring Props, Offshore Buoyant Merchant Galleon & Grand Harbour Water Plane (joins East Shipyard Canal 160..172 cleanly to Z = 204 Ocean!)
+  createWaterPlane(244.0, 46.0, 50.0, 0.04, 181.0);
+  // Chiseled stone quay curbs lining East Shipyard Canal (160..172) & West/East seawall ends
+  addBoxVisual(159.1, 160.0, -1.75, 0.28, 125.8, 142.8, matStoneBlock, { tileSize: 2.2, solid: true });
+  addBoxVisual(172.0, 172.9, -1.75, 0.28, 125.8, 142.8, matStoneBlock, { tileSize: 2.2, solid: true });
+  addBoxVisual(172.0, 172.9, -1.75, 0.28, 146.8, 158.2, matStoneBlock, { tileSize: 2.2, solid: true });
   placeSamuraiShip(98.0, 173.0, Math.PI * 0.42, { scale: 1.25, buoyant: true });
   placeStandingLantern(72.5, 0.48, 155.8, { url: '/models/world/OutterLamp.glb', armDir: 1, postH: 2.65 });
   placeStandingLantern(79.5, 0.48, 155.8, { url: '/models/world/OutterLamp.glb', armDir: -1, postH: 2.65 });
@@ -5305,15 +5564,15 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   // D. Southern Imperial Harbour Stone Breakwater Sea-Wall with Twin Open Ocean Mouths (X=10..28 & X=116..136)
   for (const [sx0, sx1] of [
     [-74.0, -34.0], [-34.0, 10.0], [28.0, 44.0],
-    [56.0, 96.0], [96.0, 116.0], [136.0, 170.0],
+    [56.0, 96.0], [96.0, 116.0], [136.0, 172.0],
   ]) {
     addBoxVisual(sx0, sx1, -2.00, 1.05, 196.0, 200.4, matStoneBlock, { tileSize: 2.8, solid: true });
     addBoxVisual(sx0, sx1, 1.05, 1.65, 199.4, 200.4, matStoneBlock, { tileSize: 2.2, solid: true });
   }
   addBoxVisual(-76.5, -74.0, 0.0, 0.55, 196.0, 199.4, matStoneBlock, { tileSize: 1.8, solid: false });
   colliders.push({ type: 'ramp', minX: -76.5, maxX: -74.0, minZ: 196.0, maxZ: 199.4, yStart: 0.0, yEnd: 1.05, axis: 'x', dir: 1, thickness: 0.35 });
-  addBoxVisual(170.0, 172.5, 0.0, 0.55, 196.0, 199.4, matStoneBlock, { tileSize: 1.8, solid: false });
-  colliders.push({ type: 'ramp', minX: 170.0, maxX: 172.5, minZ: 196.0, maxZ: 199.4, yStart: 0.0, yEnd: 1.05, axis: 'x', dir: -1, thickness: 0.35 });
+  addBoxVisual(172.0, 174.5, 0.0, 0.55, 196.0, 199.4, matStoneBlock, { tileSize: 1.8, solid: false });
+  colliders.push({ type: 'ramp', minX: 172.0, maxX: 174.5, minZ: 196.0, maxZ: 199.4, yStart: 0.0, yEnd: 1.05, axis: 'x', dir: -1, thickness: 0.35 });
   // Twin Harbour Ocean Channel Beacon Piers framing West Mouth (10..28) & East Mouth (116..136)
   for (const gx of [9.0, 29.0, 115.0, 137.0]) {
     addBoxVisual(gx - 1.1, gx + 1.1, -2.00, 2.85, 195.8, 200.8, matStoneBlock, { tileSize: 2.0, solid: true });
@@ -5361,30 +5620,30 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     }
   }
   for (const [bx, bz, axis, span, bh] of [
-    [-254.0, -140.0, 'z', 18.0, 6.4], [-254.0, -35.0, 'z', 16.0, 6.0], [-254.0, 62.0, 'z', 16.0, 6.0], [-254.0, 118.0, 'z', 18.0, 6.4],
-    [336.0, -125.0, 'z', 18.0, 6.4], [336.0, -52.0, 'z', 16.0, 6.0], [336.0, 15.0, 'z', 18.0, 6.4], [336.0, 130.0, 'z', 18.0, 6.2],
+    [-254.0, -140.0, 'z', 18.0, 6.4], [-254.0, -24.0, 'z', 16.0, 6.0], [-254.0, 62.0, 'z', 16.0, 6.0], [-254.0, 118.0, 'z', 18.0, 6.4],
+    [336.0, -125.0, 'z', 18.0, 6.4], [336.0, -52.0, 'z', 16.0, 6.0], [334.0, -4.0, 'z', 16.0, 6.0], [336.0, 130.0, 'z', 18.0, 6.2],
     [-145.0, -234.0, 'x', 18.0, 6.4], [65.0, -234.0, 'x', 18.0, 6.4], [142.0, -234.0, 'x', 16.0, 6.0], [215.0, -234.0, 'x', 18.0, 6.4],
-    [-168.0, 214.0, 'x', 18.0, 6.4], [-105.0, 214.0, 'x', 16.0, 6.0], [248.0, 214.0, 'x', 18.0, 6.4],
+    [-168.0, 214.0, 'x', 18.0, 6.4], [-102.0, 212.0, 'x', 14.0, 5.8], [248.0, 214.0, 'x', 18.0, 6.4],
   ]) {
     placeCoastalRockBluff(bx, bz, axis, span, bh);
   }
   // Organic rocky coastal headlands along sandy beaches breaking up straight shorelines
   for (const [hx, hz, hry, hth] of [
-    [-256.0, 92.0, 0.4, 6.2], [-256.0, 178.0, -0.8, 6.6], [-258.0, -96.0, 1.1, 6.4],
-    [338.0, 78.0, -0.7, 6.4], [338.0, 186.0, 0.9, 6.6], [338.0, -168.0, -0.4, 6.2],
-    [-12.0, -238.0, 1.2, 6.0], [186.0, -238.0, -0.6, 6.4],
-    [-228.0, 214.0, 0.5, 6.2], [-142.0, 215.0, -0.4, 5.8], [202.0, 215.0, 0.6, 6.0], [298.0, 215.0, -0.8, 6.4],
+    [-254.0, 92.0, 0.4, 6.2], [-254.0, 178.0, -0.8, 6.4], [-255.0, -96.0, 1.1, 6.4],
+    [336.0, 78.0, -0.7, 6.4], [336.0, 186.0, 0.9, 6.4], [336.0, -168.0, -0.4, 6.2],
+    [-12.0, -234.0, 1.2, 6.0], [186.0, -234.0, -0.6, 6.4],
+    [-228.0, 212.0, 0.5, 6.2], [-142.0, 212.0, -0.4, 5.8], [202.0, 212.0, 0.6, 6.0], [298.0, 212.0, -0.8, 6.4],
   ]) {
     placeFullCliffOutcrop(hx, hz, hry, hth);
   }
-  // Scattered closed PBR beach boulders along shores (zero hollow shells!)
+  // Scattered closed PBR beach boulders firmly grounded in the sloping coastal sand (zero floating shadows!)
   for (const [rx, rz, ry, h] of [
-    [-258.0, -82.0, 0.4, 2.2], [-260.0, -18.0, 1.2, 2.1], [-258.0, 162.0, -0.6, 2.3],
-    [340.0, -82.0, 0.9, 2.2], [342.0, 52.0, -1.1, 2.4], [338.0, 168.0, 0.2, 2.1],
-    [-198.0, -242.0, 0.6, 2.3], [16.0, -240.0, -0.4, 2.2], [270.0, -240.0, 1.5, 2.3],
-    [-124.0, 218.0, 0.3, 2.2], [-94.0, 216.0, -0.9, 2.1], [192.0, 218.0, 0.8, 2.3], [292.0, 220.0, -0.5, 2.2],
+    [-256.0, -82.0, 0.4, 2.2], [-256.0, -18.0, 1.2, 2.1], [-256.0, 162.0, -0.6, 2.3],
+    [338.0, -82.0, 0.9, 2.2], [338.0, 52.0, -1.1, 2.4], [336.0, 168.0, 0.2, 2.1],
+    [-198.0, -237.0, 0.6, 2.3], [16.0, -236.0, -0.4, 2.2], [270.0, -236.0, 1.5, 2.3],
+    [-138.0, 214.0, 0.3, 2.2], [-94.0, 213.0, -0.9, 2.1], [192.0, 214.0, 0.8, 2.3], [292.0, 214.0, -0.5, 2.2],
   ]) {
-    placeGltfAsset('/models/rocks/boulder_granite_04.glb', { x: rx, y: -0.15, z: rz, rotY: ry, targetHeight: h, collide: 'trimesh' });
+    placeGltfAsset('/models/rocks/boulder_granite_04.glb', { x: rx, y: getCoastGroundSink(rx, rz, -0.25), z: rz, rotY: ry, targetHeight: h, collide: 'trimesh' });
   }
   // Solid Walkable Dark-Wood Coastal Fishing Jetties & Lanterns (SW/SE/W/E beaches — zero sunken pier sticks!)
   for (const [jx, jz, axis, dir] of [[-122.0, 204.0, 'z', 1], [218.0, 204.0, 'z', 1], [-244.0, -56.0, 'x', -1], [326.0, 22.0, 'x', 1]]) {
@@ -5397,6 +5656,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         }
       }
       placeStandingLantern(jx - 1.6, 0.50, jz + 14.0 * dir, { url: '/models/world/OutterLamp.glb', armDir: 1, postH: 2.5 });
+      placeGltfAsset('/models/world/Barrel.glb', { x: jx + 1.1, y: 0.36, z: jz - 0.6 * dir, scale: 0.9, collide: 'box', colliderScale: 0.9 });
     } else {
       const x0 = Math.min(jx, jx + 15.0 * dir);
       const x1 = Math.max(jx, jx + 15.0 * dir);
@@ -5408,8 +5668,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         }
       }
       placeStandingLantern(jx + 14.0 * dir, 0.50, jz - 1.6, { url: '/models/world/OutterLamp.glb', armDir: 1, postH: 2.5 });
+      placeGltfAsset('/models/world/Barrel.glb', { x: jx - 0.6 * dir, y: 0.36, z: jz + 1.1, scale: 0.9, collide: 'box', colliderScale: 0.9 });
     }
   }
+  spawnBird({ mode: 'fly', cx: -248.0, cy: 13.0, cz: 34.0, radiusX: 18.0, radiusZ: 14.0, speed: 0.45, phase: 0.9, targetHeight: 0.46 });
+  spawnBird({ mode: 'fly', cx: 332.0, cy: 14.0, cz: 18.0, radiusX: 18.0, radiusZ: 15.0, speed: 0.42, phase: 2.4, targetHeight: 0.46 });
 
   // B. Offshore Archipelago Sea-Stack Islets & South Open-Ocean Torii Reef Shrine Island
   for (const [ix, iz, ry, th, addTree] of [
@@ -5507,6 +5770,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     lanternPost.position.set(0, 0.56, 1.62);
     const lanternGlow = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffb84d }));
     lanternGlow.position.set(0, 0.84, 1.62);
+    boatLanternMats.push(lanternGlow.material);
 
     // Twin Animated Wooden Oars mounted on port & starboard oarlocks
     const makeOar = (side) => {
@@ -5690,13 +5954,13 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     { x: 16.0, y: 2.3, z: -2.0 },
     { x: -23.5, y: 1.75, z: -3.3 },
     { x: 19.6, y: 0.42, z: -11.8 },
-    { x: -19.5, y: 1.9, z: 20.5 },
+    { x: -20.8, y: 1.9, z: 20.4 },
     { x: -12.2, y: 1.17, z: 46.0 },
     { x: 0.0, y: 0.22, z: 66.2 },
-    { x: 42.6, y: 0.44, z: 18.0 },
+    { x: 45.6, y: 0.44, z: 17.6 },
     { x: 56.2, y: 5.2, z: -9.5 },
     { x: -52.5, y: 0.46, z: 13.0 },
-    { x: -44.0, y: 7.02, z: -14.8 },
+    { x: -53.8, y: 1.82, z: -19.5 },
     { x: 0.0, y: 5.85, z: -55.0 },
     { x: 19.5, y: 6.25, z: -55.0 },
     { x: 88.0, y: 2.90, z: 22.8 },
@@ -5772,13 +6036,152 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     { minX: 18.5, maxX: 29.5, minZ: 112.0, maxZ: 158.0, surfaceY: 0.04, currentX: 0, currentZ: 0.45 },
     { minX: 84.0, maxX: 174.0, minZ: 66.0, maxZ: 118.0, surfaceY: 0.04, currentX: -0.22, currentZ: 0.16 },
     { minX: 160.0, maxX: 172.0, minZ: 118.0, maxZ: 158.0, surfaceY: 0.04, currentX: 0, currentZ: 0.45 },
-    { minX: -72.0, maxX: 168.0, minZ: 158.0, maxZ: 204.0, surfaceY: 0.04, currentX: 0.25, currentZ: 0.10 },
+    { minX: -72.0, maxX: 172.0, minZ: 158.0, maxZ: 204.0, surfaceY: 0.04, currentX: 0.25, currentZ: 0.10 },
     // Surrounding Open Pelagic Ocean Belts (swimming & 2-person boat sailing!)
     { minX: -680.0, maxX: 760.0, minZ: -680.0, maxZ: -224.0, surfaceY: 0.02, currentX: 0.15, currentZ: 0.05 },
     { minX: -680.0, maxX: 760.0, minZ: 204.0, maxZ: 680.0, surfaceY: 0.02, currentX: 0.15, currentZ: 0.05 },
     { minX: -680.0, maxX: -244.0, minZ: -224.0, maxZ: 204.0, surfaceY: 0.02, currentX: 0.08, currentZ: 0.12 },
     { minX: 326.0, maxX: 760.0, minZ: -224.0, maxZ: 204.0, surfaceY: 0.02, currentX: -0.08, currentZ: 0.12 },
   ];
+
+  // Populate warm glowing street lamps along any dark road curbs, bridges & unlit houses (strictly dry, clear of roads/doors/water)
+  {
+    const isNearWaterSpot = (px, pz, margin = 1.25) => {
+      for (let i = 0; i < waterZones.length; i++) {
+        const w = waterZones[i];
+        if (px >= w.minX - margin && px <= w.maxX + margin && pz >= w.minZ - margin && pz <= w.maxZ + margin) return true;
+      }
+      return false;
+    };
+    const isOnRoadDeck = (px, pz, margin = 0.35) => {
+      for (let i = 0; i < roadRects.length; i++) {
+        const r = roadRects[i];
+        if (px >= r.minX - margin && px <= r.maxX + margin && pz >= r.minZ - margin && pz <= r.maxZ + margin) return true;
+      }
+      return false;
+    };
+    const isBlockedByCollider = (px, pz, margin = 0.72) => {
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (c.type === 'box') {
+          if (c.maxY <= 0.65 && (c.maxX - c.minX) > 4.0) continue; // walkable plinth/ground terrace is ok!
+          if (c.minY > 3.2) continue;
+          if (px >= c.minX - margin && px <= c.maxX + margin && pz >= c.minZ - margin && pz <= c.maxZ + margin) return true;
+        } else if (c.type === 'cylinder') {
+          const rr = (c.radius || 0.7) + margin;
+          if ((px - c.cx) * (px - c.cx) + (pz - c.cz) * (pz - c.cz) <= rr * rr) return true;
+        } else if (c.type === 'ramp') {
+          if (px >= c.minX - 0.8 && px <= c.maxX + 0.8 && pz >= c.minZ - 0.8 && pz <= c.maxZ + 0.8) return true;
+        }
+      }
+      return false;
+    };
+    const isNearLampSpot = (px, pz, minSep = 12.0) => {
+      const m2 = minSep * minSep;
+      for (let i = 0; i < lampGlows.length; i++) {
+        const g = lampGlows[i];
+        if ((px - g.x) * (px - g.x) + (pz - g.z) * (pz - g.z) < m2) return true;
+      }
+      return false;
+    };
+    const getDryGroundY = (px, pz) => {
+      let bestY = 0;
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (c.type === 'box' && c.minY <= 0.12 && c.maxY > 0.01 && c.maxY <= 0.65) {
+          if (px >= c.minX && px <= c.maxX && pz >= c.minZ && pz <= c.maxZ && c.maxY > bestY) {
+            bestY = c.maxY;
+          }
+        }
+      }
+      return bestY;
+    };
+    const tryPlaceCuratedLamp = (px, pz, armDir, _url = '', minSep = 12.0, postH = 2.68) => {
+      if (px < -242 || px > 322 || pz < -222 || pz > 200) return false;
+      if (isNearWaterSpot(px, pz, 1.35)) return false;
+      if (isOnRoadDeck(px, pz, 0.38)) return false;
+      if (isBlockedByCollider(px, pz, 0.78)) return false;
+      if (isNearLampSpot(px, pz, minSep)) return false;
+      const gy = getDryGroundY(px, pz);
+      placeInstancedStandingLantern(px, gy, pz, { armDir, postH });
+      return true;
+    };
+
+    // 1) Guarantee warm porch lanterns outside every unlit GLB house & estate
+    const houseLamps = ['/models/world/Lamp01.glb', '/models/world/Lamp02.glb', '/models/world/Lamp04.glb', '/models/world/OutterLamp.glb'];
+    for (let i = 0; i < houseAnchors.length; i++) {
+      const h = houseAnchors[i];
+      if (!isNearLampSpot(h.x, h.z, 9.5)) {
+        const fwdX = Math.sin(h.rotY || 0);
+        const fwdZ = Math.cos(h.rotY || 0);
+        const sideX = fwdZ;
+        const sideZ = -fwdX;
+        const candidates = [
+          [h.x + fwdX * 6.4 + sideX * 2.8, h.z + fwdZ * 6.4 + sideZ * 2.8],
+          [h.x + fwdX * 6.4 - sideX * 2.8, h.z + fwdZ * 6.4 - sideZ * 2.8],
+          [h.x - fwdX * 6.4 + sideX * 2.4, h.z - fwdZ * 6.4 + sideZ * 2.4],
+          [h.x + sideX * 6.6, h.z + sideZ * 6.6],
+          [h.x - sideX * 6.6, h.z - sideZ * 6.6],
+          [h.x + fwdX * 7.8, h.z + fwdZ * 7.8],
+        ];
+        const lUrl = houseLamps[i % houseLamps.length];
+        for (const [cx, cz] of candidates) {
+          const aDir = cx < h.x ? 1 : -1;
+          if (tryPlaceCuratedLamp(cx, cz, aDir, lUrl, 7.5, 2.55)) break;
+        }
+      }
+    }
+
+    // 2) Light all canal bridge approaches cleanly just outside ramps
+    for (const b of bridgeAnchors) {
+      if (b.axis === 'x') {
+        const zMid = (b.cross0 + b.cross1) * 0.5;
+        const halfW = (b.cross1 - b.cross0) * 0.5;
+        tryPlaceCuratedLamp(b.c0 - 0.9, zMid - halfW - 0.85, 1, '/models/world/OutterLamp.glb', 10.0, 2.7);
+        tryPlaceCuratedLamp(b.c1 + 0.9, zMid + halfW + 0.85, -1, '/models/world/OutterLamp.glb', 10.0, 2.7);
+      } else {
+        const xMid = (b.cross0 + b.cross1) * 0.5;
+        const halfW = (b.cross1 - b.cross0) * 0.5;
+        tryPlaceCuratedLamp(xMid - halfW - 0.85, b.c0 - 0.9, 1, '/models/world/OutterLamp.glb', 10.0, 2.7);
+        tryPlaceCuratedLamp(xMid + halfW + 0.85, b.c1 + 0.9, -1, '/models/world/OutterLamp.glb', 10.0, 2.7);
+      }
+    }
+
+    // 3) Space warm street lanterns every ~18m along all dark stone street curbs
+    const roadLampVariants = ['/models/world/OutterLamp.glb', '/models/world/Lamp01.glb', '/models/world/Lamp02.glb', '/models/world/Lamp04.glb'];
+    let roadIdx = 0;
+    for (const r of roadRects) {
+      const spanX = r.maxX - r.minX;
+      const spanZ = r.maxZ - r.minZ;
+      if (Math.max(spanX, spanZ) < 12) continue;
+      const alongX = spanX >= spanZ;
+      const len = alongX ? spanX : spanZ;
+      if (alongX && spanZ > 12) continue; // skip broad plaza pads
+      if (!alongX && spanX > 12) continue;
+      const count = Math.max(1, Math.floor(len / 17.5));
+      for (let k = 0; k < count; k++) {
+        const t = (k + 0.5) / count;
+        const lUrl = roadLampVariants[(roadIdx++) % roadLampVariants.length];
+        if (alongX) {
+          const px = r.minX + spanX * t;
+          const side = k % 2 === 0 ? -1 : 1;
+          const pz = side < 0 ? r.minZ - 0.72 : r.maxZ + 0.72;
+          if (!tryPlaceCuratedLamp(px, pz, side < 0 ? 1 : -1, lUrl, 13.5, 2.65)) {
+            const altZ = side < 0 ? r.maxZ + 0.72 : r.minZ - 0.72;
+            tryPlaceCuratedLamp(px, altZ, side < 0 ? -1 : 1, lUrl, 13.5, 2.65);
+          }
+        } else {
+          const pz = r.minZ + spanZ * t;
+          const side = k % 2 === 0 ? -1 : 1;
+          const px = side < 0 ? r.minX - 0.72 : r.maxX + 0.72;
+          if (!tryPlaceCuratedLamp(px, pz, side < 0 ? 1 : -1, lUrl, 13.5, 2.65)) {
+            const altX = side < 0 ? r.maxX + 0.72 : r.minX - 0.72;
+            tryPlaceCuratedLamp(altX, pz, side < 0 ? -1 : 1, lUrl, 13.5, 2.65);
+          }
+        }
+      }
+    }
+  }
 
   // Finalize instanced lantern woodwork & stone bases into 3 total draw calls
   if (lanternPostMats.length > 0) {
@@ -5796,6 +6199,30 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     addBatch(lanternPostMats, matDarkWood, true);
     addBatch(lanternArmMats, matDarkWood, false);
     addBatch(lanternFootMats, matStoneBlock, false);
+    if (instLanternPaperMats.length > 0) addBatch(instLanternPaperMats, matLanternPaper, false);
+    if (instLanternCapMats.length > 0) addBatch(instLanternCapMats, matDarkWood, false);
+  }
+
+  // Finalize instanced glowing lantern bulbs & additive night halos into 2 draw calls total
+  let lampBulbMesh = null;
+  let lampHaloMesh = null;
+  if (lampBulbMats.length > 0) {
+    lampBulbMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 8, 6), matLampBulb, lampBulbMats.length);
+    for (let i = 0; i < lampBulbMats.length; i++) lampBulbMesh.setMatrixAt(i, lampBulbMats[i]);
+    lampBulbMesh.instanceMatrix.needsUpdate = true;
+    lampBulbMesh.matrixAutoUpdate = false;
+    lampBulbMesh.updateMatrix();
+    lampBulbMesh.frustumCulled = false;
+    mapGroup.add(lampBulbMesh);
+
+    lampHaloMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.76, 8, 6), matLampHalo, lampHaloMats.length);
+    for (let i = 0; i < lampHaloMats.length; i++) lampHaloMesh.setMatrixAt(i, lampHaloMats[i]);
+    lampHaloMesh.instanceMatrix.needsUpdate = true;
+    lampHaloMesh.matrixAutoUpdate = false;
+    lampHaloMesh.updateMatrix();
+    lampHaloMesh.frustumCulled = false;
+    lampHaloMesh.visible = false;
+    mapGroup.add(lampHaloMesh);
   }
 
   // Scatter per-sector InstancedMesh 3D grass & moss tufts from grass_bermuda_01, grass_medium_01,
@@ -6063,6 +6490,26 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     staticBoxBatches.length = 0;
   }
 
+  // Atmospheric Drifting Cherry Blossom (Sakura) Petals around active focus (1 single InstancedMesh draw call!)
+  const PETAL_COUNT = 84;
+  const petalMesh = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(0.11, 0.075),
+    new THREE.MeshBasicMaterial({ color: 0xffb8d4, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
+    PETAL_COUNT
+  );
+  petalMesh.frustumCulled = false;
+  petalMesh.castShadow = false;
+  petalMesh.receiveShadow = false;
+  mapGroup.add(petalMesh);
+  const petalDummy = new THREE.Object3D();
+  const petalSeeds = Array.from({ length: PETAL_COUNT }, (_, idx) => ({
+    ox: ((Math.sin(idx * 17.3) * 0.5 + 0.5) - 0.5) * 44,
+    oy: (idx % 12) * 0.68 + 0.8,
+    oz: ((Math.cos(idx * 23.7) * 0.5 + 0.5) - 0.5) * 44,
+    spd: 0.55 + (idx % 5) * 0.14,
+    ph: idx * 0.71,
+  }));
+
   let cullTimer = 0;
   let wildlifeLodTick = 0;
 
@@ -6077,6 +6524,17 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     waterUniforms.uWaterTime.value += dt;
     floatingBodies.step(dt, waterUniforms.uWaterTime.value);
     const wt = waterUniforms.uWaterTime.value;
+    for (let i = 0; i < PETAL_COUNT; i++) {
+      const p = petalSeeds[i];
+      const px = focusX + p.ox + Math.sin(wt * p.spd + p.ph) * 2.4;
+      const pz = focusZ + p.oz + Math.cos(wt * p.spd * 0.8 + p.ph) * 2.4;
+      const py = 0.5 + ((p.oy - wt * 0.55) % 8.0 + 8.0) % 8.0;
+      petalDummy.position.set(px, py, pz);
+      petalDummy.rotation.set(wt * 1.4 + p.ph, wt * 0.9 + i, wt * 1.1);
+      petalDummy.updateMatrix();
+      petalMesh.setMatrixAt(i, petalDummy.matrix);
+    }
+    petalMesh.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < swimmingFish.length; i++) {
       const f = swimmingFish[i];
       if (!f.obj.visible) continue;
@@ -6152,33 +6610,30 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
           s.detailGroup.visible = distSq <= detR * detR;
         }
       }
-      // Assign 2 pooled PointLights to closest active light anchors
-      let b0 = null;
-      let d0 = Infinity;
-      let b1 = null;
-      let d1 = Infinity;
+      // Assign 6 pooled PointLights to closest active light anchors (bright warm pools at dusk/night!)
+      const best = [];
       for (let i = 0; i < lightAnchors.length; i++) {
         const a = lightAnchors[i];
         const d = (focusX - a.x) * (focusX - a.x) + (focusZ - a.z) * (focusZ - a.z);
-        if (d < d0) {
-          d1 = d0;
-          b1 = b0;
-          d0 = d;
-          b0 = a;
-        } else if (d < d1) {
-          d1 = d;
-          b1 = a;
+        if (d > 70 * 70) continue;
+        if (best.length < POOL_LIGHT_COUNT) {
+          best.push({ a, d });
+          best.sort((u, v) => u.d - v.d);
+        } else if (d < best[best.length - 1].d) {
+          best[best.length - 1] = { a, d };
+          best.sort((u, v) => u.d - v.d);
         }
       }
-      const pairs = [b0, b1];
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
         const L = pooledLights[i];
-        const A = pairs[i];
-        if (A && (i === 0 ? d0 : d1) <= 46 * 46) {
+        const item = best[i];
+        if (item) {
+          const A = item.a;
+          const mul = A.nightBoost ? (0.05 + 1.95 * nightGlowFactor) : (0.65 + 0.55 * nightGlowFactor);
           L.position.set(A.x, A.y, A.z);
           L.color.setHex(A.color);
-          L.intensity = A.intensity;
-          L.distance = A.distance;
+          L.intensity = A.intensity * mul;
+          L.distance = A.distance * (0.9 + 0.35 * nightGlowFactor);
           L.decay = A.decay;
         } else {
           L.intensity = 0;
@@ -6251,8 +6706,53 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       matWater.color.setHex(enabled ? 0x257488 : 0xffffff);
       matWater.needsUpdate = true;
     },
+    setTimeLighting: (() => {
+      const cWaterDeepDay = new THREE.Color(0x0d4254);
+      const cWaterDeepDusk = new THREE.Color(0x1f2b3a);
+      const cWaterDeepNight = new THREE.Color(0x050e1c);
+      const cWaterReflDay = new THREE.Color(0x7abdd9);
+      const cWaterReflDusk = new THREE.Color(0xe07b42);
+      const cWaterReflNight = new THREE.Color(0x13243f);
+      const cOceanDeepDay = new THREE.Color(0x082e47);
+      const cOceanDeepNight = new THREE.Color(0x030a16);
+      const cOceanShallowDay = new THREE.Color(0x135968);
+      const cOceanShallowNight = new THREE.Color(0x081a2e);
+      const cOceanReflDay = new THREE.Color(0x6ba3c2);
+      const cOceanReflDusk = new THREE.Color(0xd6743f);
+      const cOceanReflNight = new THREE.Color(0x0e1d36);
+      const cSpecDay = new THREE.Color(0xf2ebd1);
+      const cSpecDusk = new THREE.Color(0xff9b4a);
+      const cSpecNight = new THREE.Color(0x88b4f8);
+      return ({ nightGlow = 0, duskFactor = 0, sunDir = null } = {}) => {
+        nightGlowFactor = THREE.MathUtils.clamp(nightGlow, 0, 1);
+        matLampBulb.emissiveIntensity = 0.16 + 3.6 * nightGlowFactor;
+        matLanternPaper.emissiveIntensity = 0.10 + 2.35 * nightGlowFactor;
+        matLampHalo.opacity = 0.34 * nightGlowFactor;
+        if (lampHaloMesh) lampHaloMesh.visible = nightGlowFactor >= 0.03;
+        matShojiScreen.emissive.setHex(nightGlowFactor > 0.35 ? 0xff9f3c : 0xd99038);
+        matShojiScreen.emissiveIntensity = 0.12 + 2.15 * nightGlowFactor;
+        nightGlowMats.forEach((rec, mat) => {
+          mat.emissiveIntensity = THREE.MathUtils.lerp(rec.baseIntensity, rec.maxIntensity, nightGlowFactor);
+        });
+        for (let i = 0; i < beaconGlowMats.length; i++) {
+          beaconGlowMats[i].color.setHex(nightGlowFactor > 0.3 ? 0xffc65e : 0xffb347);
+        }
+        for (let i = 0; i < boatLanternMats.length; i++) {
+          boatLanternMats[i].color.setHex(nightGlowFactor > 0.3 ? 0xffcf70 : 0xffb84d);
+        }
+        if (sunDir) waterUniforms.uWaterSunDir.value.copy(sunDir).normalize();
+        waterUniforms.uWaterNight.value = nightGlowFactor;
+        waterUniforms.uWaterDeep.value.copy(cWaterDeepDay).lerp(cWaterDeepDusk, duskFactor * 0.85).lerp(cWaterDeepNight, nightGlowFactor);
+        waterUniforms.uWaterSkyRefl.value.copy(cWaterReflDay).lerp(cWaterReflDusk, duskFactor * 0.9).lerp(cWaterReflNight, nightGlowFactor);
+        waterUniforms.uOceanDeep.value.copy(cOceanDeepDay).lerp(cOceanDeepNight, nightGlowFactor);
+        waterUniforms.uOceanShallow.value.copy(cOceanShallowDay).lerp(cOceanShallowNight, nightGlowFactor);
+        waterUniforms.uOceanSkyRefl.value.copy(cOceanReflDay).lerp(cOceanReflDusk, duskFactor * 0.88).lerp(cOceanReflNight, nightGlowFactor);
+        waterUniforms.uWaterSpecColor.value.copy(cSpecDay).lerp(cSpecDusk, duskFactor).lerp(cSpecNight, nightGlowFactor);
+      };
+    })(),
+    getLampCount: () => lampGlows.length,
     spawn: { x: 0, y: 0, z: 22, yaw: Math.PI },
-    skyHex: 0x6b8ea0,
-    fogHex: 0x6b8ea0,
+    skyHex: 0x7ea3b8,
+    fogHex: 0x7ea3b8,
   };
 }
