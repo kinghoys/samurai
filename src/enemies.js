@@ -1,90 +1,15 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { WEAPONS } from './weapons.js';
+import { buildDownloadedWeaponMesh, buildMythicalBow, ensureWeaponModel, onWeaponModelReady } from './weaponModels.js';
 import { trimeshContainsPoint } from './meshCollider.js';
 
-const ENEMY_MODELS = {
-  samurai: { url: '/models/character/samurai_warrior_anim.glb', targetHeight: 1.90, rotY: 0 },
-  archer: { url: '/models/character/samurai_archer_anim.glb', targetHeight: 1.88, rotY: 0 },
-  monk: { url: '/models/character/undead_monk_anim.glb', targetHeight: 1.88, rotY: 0 },
-  suturwraith: { url: '/models/character/suturwraith_anim.glb', targetHeight: 2.18, rotY: 0 },
-  fallen: { url: '/models/character/fallen_warrior_anim.glb', targetHeight: 2.02, rotY: 0 },
-};
-
-const enemyLoader = new GLTFLoader();
-const enemyDraco = new DRACOLoader();
-enemyDraco.setDecoderPath('/draco/');
-enemyLoader.setDRACOLoader(enemyDraco);
-const cachedEnemyAssets = new Map();
-
-const ENEMY_TEX_KEYS = [
-  'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap',
-  'alphaMap', 'bumpMap', 'specularIntensityMap', 'specularColorMap',
-  'clearcoatMap', 'clearcoatRoughnessMap',
-];
-const enemyAssetTextures = [];
-const seenEnemyTex = new Set();
-let enemyModelsSettled = 0;
-const ENEMY_MODEL_COUNT = Object.keys(ENEMY_MODELS).length;
-
-function loadEnemyModelAsset(modelType) {
-  const cfg = ENEMY_MODELS[modelType] || ENEMY_MODELS.samurai;
-  if (cachedEnemyAssets.has(cfg.url)) return cachedEnemyAssets.get(cfg.url);
-  const p = new Promise((resolve) => {
-    enemyLoader.load(
-      cfg.url,
-      (gltf) => {
-        let hasSkin = false;
-        gltf.scene.updateMatrixWorld(true);
-        gltf.scene.traverse((ch) => {
-          if (ch.isSkinnedMesh) hasSkin = true;
-          if (!ch.isMesh) return;
-          ch.castShadow = true;
-          ch.receiveShadow = true;
-          const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
-          for (const m of mats) {
-            if (!m) continue;
-            if (typeof m.ior === 'number' && m.ior > 1.6) m.ior = 1.45;
-            if (m.metalness > 0.28 && !/blade|visor|armor|metal|gold|steel|weapon|sword/i.test(m.name || '')) {
-              m.metalness = 0.10;
-            }
-            for (const tk of ENEMY_TEX_KEYS) {
-              const t = m[tk];
-              if (t && t.isTexture && !seenEnemyTex.has(t)) {
-                seenEnemyTex.add(t);
-                enemyAssetTextures.push(t);
-              }
-            }
-          }
-        });
-        const rawBox = new THREE.Box3().setFromObject(gltf.scene);
-        const rawH = Math.max(0.1, rawBox.max.y - rawBox.min.y);
-        const rawCx = (rawBox.min.x + rawBox.max.x) * 0.5;
-        const rawCz = (rawBox.min.z + rawBox.max.z) * 0.5;
-        enemyModelsSettled++;
-        resolve({ scene: gltf.scene, animations: gltf.animations || [], hasSkin, rawH, rawMinY: rawBox.min.y, rawCx, rawCz, cfg });
-      },
-      undefined,
-      () => {
-        enemyModelsSettled++;
-        resolve(null);
-      }
-    );
-  });
-  cachedEnemyAssets.set(cfg.url, p);
-  return p;
-}
-
-for (const key of Object.keys(ENEMY_MODELS)) {
-  loadEnemyModelAsset(key);
-}
+const ENEMY_MELEE_POOL = ['katana', 'twin', 'odachi', 'estoc', 'axe', 'hammer', 'saber', 'mace'];
 
 /**
- * Reactive Samurai & Greybox Sentinel Combat Bots:
- * - 'sword': Katana Ronin that closes distance, telegraphs overhead strikes, and slashes.
- * - 'bow': Yumi Archer that keeps ranged spacing, draws a luminous arrow with LOS check, and fires.
- * - 'hybrid': Dojo/Fortress/Corsair Captain carrying BOTH Katana & Bow, swapping dynamically by range!
+ * Default Armored Samurai & Greybox Sentinel Combat Bots:
+ * - 'sword': Melee Sentinel holding a randomly rolled 3D weapon (Katana, Twin Daggers, Odachi, Estoc, Battle Axe, War Hammer, Saber, or Mace).
+ * - 'bow': Yumi / Golden-Bow Archer keeping ranged spacing with clear-LOS arrow volleys.
+ * - 'hybrid': Sentinel Captain carrying BOTH a randomized melee weapon & Bow, swapping dynamically by range.
  *
  * Integrates with stealth grass (`isPlayerHidden`), Wall-Splat stun, Player Guard/Parry, and Arrow Deflect.
  */
@@ -98,41 +23,53 @@ export function createEnemySystem(scene, colliders) {
       { id: 'gb-5', name: 'Shadow Captain', style: 'hybrid', x: -4.2, y: 0.0, z: -14.2, patrolAxis: 'x', patrolSpan: 2.6 },
     ],
     samurai: [
-      { id: 'sam-1', name: 'War-Camp Samurai', style: 'sword', modelType: 'samurai', x: 2.5, y: 0.0, z: 45.0, patrolAxis: 'x', patrolSpan: 3.0 },
-      { id: 'sam-2', name: 'Briar Archer', style: 'bow', modelType: 'archer', x: -12.5, y: 0.0, z: 50.0, patrolAxis: 'z', patrolSpan: 2.4 },
-      { id: 'sam-3', name: 'Pier Archer', style: 'bow', modelType: 'archer', x: 49.8, y: 0.44, z: 17.5, patrolAxis: 'z', patrolSpan: 1.6 },
-      { id: 'sam-4', name: 'Grotto Samurai', style: 'sword', modelType: 'samurai', x: 49.5, y: 0.0, z: -2.5, patrolAxis: 'z', patrolSpan: 2.4 },
-      { id: 'sam-5', name: 'Dojo Archer', style: 'bow', modelType: 'archer', x: -39.5, y: 0.0, z: 8.5, patrolAxis: 'z', patrolSpan: 3.0 },
-      { id: 'sam-6', name: 'Dojo Undead Monk', style: 'hybrid', modelType: 'monk', x: -50.5, y: 0.46, z: 13.0, patrolAxis: 'z', patrolSpan: 2.4 },
-      { id: 'sam-7', name: 'Gate Fallen Warrior', style: 'sword', modelType: 'fallen', x: 0.0, y: 0.0, z: -48.5, patrolAxis: 'x', patrolSpan: 1.4 },
-      { id: 'sam-8', name: 'Fortress Suturwraith', style: 'hybrid', modelType: 'suturwraith', x: 3.5, y: 0.0, z: -61.0, patrolAxis: 'x', patrolSpan: 3.8 },
-      { id: 'sam-9', name: 'Harbor Samurai', style: 'sword', modelType: 'samurai', x: 66.0, y: 0.48, z: 28.0, patrolAxis: 'z', patrolSpan: 3.0 },
-      { id: 'sam-10', name: 'Corsair Fallen Warrior', style: 'hybrid', modelType: 'fallen', x: 89.0, y: 1.15, z: 27.5, patrolAxis: 'z', patrolSpan: 3.2 },
-      { id: 'sam-11', name: 'Onsen Archer', style: 'bow', modelType: 'archer', x: -97.5, y: 0.06, z: 23.0, patrolAxis: 'x', patrolSpan: 2.8 },
-      { id: 'sam-12', name: 'Westgate Samurai', style: 'hybrid', modelType: 'samurai', x: -78.5, y: 0.06, z: 6.5, patrolAxis: 'z', patrolSpan: 3.2 },
-      { id: 'sam-13', name: 'Observatory Sniper', style: 'bow', modelType: 'archer', x: 0.0, y: 3.25, z: -120.5, patrolAxis: 'x', patrolSpan: 2.6 },
-      { id: 'sam-14', name: 'Archive Undead Monk', style: 'hybrid', modelType: 'monk', x: -34.0, y: 0.06, z: -95.0, patrolAxis: 'x', patrolSpan: 3.4 },
-      { id: 'sam-15', name: 'Imperial Gate Samurai', style: 'sword', modelType: 'samurai', x: 138.0, y: 0.14, z: -19.0, patrolAxis: 'z', patrolSpan: 3.5 },
-      { id: 'sam-16', name: 'Shogunate Suturwraith', style: 'hybrid', modelType: 'suturwraith', x: 171.0, y: 0.34, z: -19.0, patrolAxis: 'z', patrolSpan: 3.2 },
-      { id: 'sam-17', name: 'Maple Samurai', style: 'sword', modelType: 'samurai', x: -29.0, y: 0.0, z: 82.0, patrolAxis: 'x', patrolSpan: 3.6 },
-      { id: 'sam-18', name: 'Port Fallen Captain', style: 'hybrid', modelType: 'fallen', x: 56.5, y: 0.35, z: 103.5, patrolAxis: 'z', patrolSpan: 3.4 },
-      { id: 'sam-19', name: 'SE Dock Fallen Captain', style: 'hybrid', modelType: 'fallen', x: 152.0, y: 0.44, z: 58.0, patrolAxis: 'x', patrolSpan: 3.4 },
-      { id: 'sam-20', name: 'Cliff Suturwraith', style: 'hybrid', modelType: 'suturwraith', x: 235.5, y: 3.6, z: 86.0, patrolAxis: 'z', patrolSpan: 3.2 },
-      { id: 'sam-21', name: 'West Woodland Monk', style: 'sword', modelType: 'monk', x: -131.0, y: 0.0, z: 86.0, patrolAxis: 'z', patrolSpan: 3.2 },
-      { id: 'sam-22', name: 'West Meadow Archer', style: 'bow', modelType: 'archer', x: -119.0, y: 0.0, z: 96.0, patrolAxis: 'x', patrolSpan: 2.8 },
-      { id: 'sam-23', name: 'Highland Suturwraith', style: 'hybrid', modelType: 'suturwraith', x: -126.0, y: 0.35, z: -104.0, patrolAxis: 'z', patrolSpan: 3.0 },
-      { id: 'sam-24', name: 'Overgrown Shrine Archer', style: 'bow', modelType: 'archer', x: -90.0, y: 0.0, z: -78.0, patrolAxis: 'x', patrolSpan: 2.8 },
-      { id: 'sam-25', name: 'North-East Ridge Samurai', style: 'sword', modelType: 'samurai', x: 80.0, y: 0.0, z: -104.0, patrolAxis: 'x', patrolSpan: 3.2 },
+      { id: 'sam-1', name: 'War-Camp Ronin', style: 'sword', x: 2.5, y: 0.0, z: 45.0, patrolAxis: 'x', patrolSpan: 3.0 },
+      { id: 'sam-2', name: 'Briar Archer', style: 'bow', x: -12.5, y: 0.0, z: 50.0, patrolAxis: 'z', patrolSpan: 2.4 },
+      { id: 'sam-3', name: 'Pier Archer', style: 'bow', x: 49.8, y: 0.44, z: 17.5, patrolAxis: 'z', patrolSpan: 1.6 },
+      { id: 'sam-4', name: 'Grotto Ronin', style: 'sword', x: 49.5, y: 0.0, z: -2.5, patrolAxis: 'z', patrolSpan: 2.4 },
+      { id: 'sam-5', name: 'Dojo Archer', style: 'bow', x: -39.5, y: 0.0, z: 8.5, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'sam-6', name: 'Dojo Sentinel Master', style: 'hybrid', x: -50.5, y: 0.46, z: 13.0, patrolAxis: 'z', patrolSpan: 2.4 },
+      { id: 'sam-7', name: 'Gate Vanguard', style: 'sword', x: 0.0, y: 0.0, z: -48.5, patrolAxis: 'x', patrolSpan: 1.4 },
+      { id: 'sam-8', name: 'Fortress Captain', style: 'hybrid', x: 3.5, y: 0.0, z: -61.0, patrolAxis: 'x', patrolSpan: 3.8 },
+      { id: 'sam-9', name: 'Harbor Ronin', style: 'sword', x: 66.0, y: 0.48, z: 28.0, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'sam-10', name: 'Corsair Captain', style: 'hybrid', x: 88.0, y: 1.61, z: 27.5, patrolAxis: 'z', patrolSpan: 2.8 },
+      { id: 'sam-11', name: 'Onsen Archer', style: 'bow', x: -91.5, y: 0.06, z: 23.0, patrolAxis: 'z', patrolSpan: 2.4 },
+      { id: 'sam-12', name: 'Westgate Warden', style: 'hybrid', x: -78.5, y: 0.06, z: 6.5, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-13', name: 'Observatory Sniper', style: 'bow', x: 0.0, y: 3.25, z: -116.5, patrolAxis: 'x', patrolSpan: 2.8 },
+      { id: 'sam-14', name: 'Archive Temple Sentinel', style: 'hybrid', x: -34.0, y: 0.0, z: -87.5, patrolAxis: 'x', patrolSpan: 3.2 },
+      { id: 'sam-15', name: 'Imperial Gate Ronin', style: 'sword', x: 138.0, y: 0.14, z: -19.0, patrolAxis: 'z', patrolSpan: 3.5 },
+      { id: 'sam-16', name: 'Shogunate Captain', style: 'hybrid', x: 171.0, y: 0.34, z: -19.0, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-17', name: 'Maple Temple Guard', style: 'sword', x: -29.0, y: 0.0, z: 82.0, patrolAxis: 'x', patrolSpan: 3.6 },
+      { id: 'sam-18', name: 'Port Guard Captain', style: 'hybrid', x: 56.5, y: 0.35, z: 103.5, patrolAxis: 'z', patrolSpan: 3.4 },
+      { id: 'sam-19', name: 'SE Dock Captain', style: 'hybrid', x: 156.5, y: 0.44, z: 58.0, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'sam-20', name: 'Cliff Sanctuary Warden', style: 'hybrid', x: 235.5, y: 3.6, z: 86.0, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-21', name: 'West Woodland Ronin', style: 'sword', x: -131.0, y: 0.0, z: 86.0, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-22', name: 'West Meadow Archer', style: 'bow', x: -119.0, y: 0.0, z: 96.0, patrolAxis: 'x', patrolSpan: 2.8 },
+      { id: 'sam-23', name: 'Highland Chapel Captain', style: 'hybrid', x: -126.0, y: 0.35, z: -104.0, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'sam-24', name: 'Overgrown Shrine Archer', style: 'bow', x: -90.0, y: 0.0, z: -78.0, patrolAxis: 'x', patrolSpan: 2.8 },
+      { id: 'sam-25', name: 'North-East Ridge Ronin', style: 'sword', x: 77.5, y: 0.14, z: -101.0, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'sam-26', name: 'Citadel Tenshukaku Captain', style: 'hybrid', x: 0.0, y: 0.055, z: -174.0, patrolAxis: 'x', patrolSpan: 3.6 },
+      { id: 'sam-27', name: 'Citadel Budokan Archer', style: 'bow', x: -21.5, y: 0.055, z: -189.0, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'sam-28', name: 'Citadel Armory Captain', style: 'hybrid', x: 19.0, y: 0.055, z: -189.0, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'sam-29', name: 'West Artisan Ronin', style: 'sword', x: -198.0, y: 0.06, z: 50.5, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-30', name: 'Daimyo Yashiki Captain', style: 'sword', x: 285.0, y: 0.055, z: -3.5, patrolAxis: 'x', patrolSpan: 3.4 },
+      { id: 'sam-31', name: 'North Villa Bow Retainer', style: 'bow', x: 290.0, y: 0.055, z: -38.0, patrolAxis: 'z', patrolSpan: 2.8 },
+      { id: 'sam-32', name: 'East Yagura Warden', style: 'hybrid', x: 274.8, y: 0.055, z: 34.5, patrolAxis: 'z', patrolSpan: 2.0 },
+      { id: 'sam-33', name: 'Harbor Customs Quartermaster', style: 'sword', x: 70.0, y: 0.48, z: 152.5, patrolAxis: 'x', patrolSpan: 3.2 },
+      { id: 'sam-34', name: 'Port Market Harbor Watch', style: 'bow', x: 121.0, y: 0.055, z: 141.5, patrolAxis: 'x', patrolSpan: 2.6 },
+      { id: 'sam-35', name: 'West Harbour Warden', style: 'sword', x: -28.0, y: 0.055, z: 141.0, patrolAxis: 'x', patrolSpan: 3.2 },
+      { id: 'sam-36', name: 'NW Mountain Captain', style: 'sword', x: -90.0, y: 0.055, z: -148.0, patrolAxis: 'z', patrolSpan: 3.4 },
+      { id: 'sam-37', name: 'NE Ridge Bow Sentinel', style: 'bow', x: 82.0, y: 0.055, z: -148.0, patrolAxis: 'z', patrolSpan: 3.0 },
     ],
   };
 
   const MAP_BOUNDS = {
     greybox: { minX: -28, maxX: 28, minZ: -28, maxZ: 28 },
-    samurai: { minX: -172, maxX: 264, minZ: -162, maxZ: 132 },
+    samurai: { minX: -238, maxX: 320, minZ: -220, maxZ: 198 },
   };
   let activeMapId = 'samurai';
 
-  // Shared PBR bot armor & weapon materials/geometries
+  // Shared PBR bot armor & weapon materials/geometries (fast instanced-friendly low draw-call footprint)
   const armorMat = new THREE.MeshStandardMaterial({ color: 0x242a34, roughness: 0.42, metalness: 0.52 });
   const archerArmorMat = new THREE.MeshStandardMaterial({ color: 0x1f3338, roughness: 0.48, metalness: 0.35 });
   const masterArmorMat = new THREE.MeshStandardMaterial({ color: 0x451a1d, roughness: 0.38, metalness: 0.55 });
@@ -163,9 +100,107 @@ export function createEnemySystem(scene, colliders) {
   const ringGeom = new THREE.RingGeometry(0.44, 0.58, 20);
   ringGeom.rotateX(-Math.PI / 2);
 
+  function pickRandomWeaponId(style) {
+    if (style === 'bow') return 'bow';
+    return ENEMY_MELEE_POOL[Math.floor(Math.random() * ENEMY_MELEE_POOL.length)];
+  }
+
+  function buildProceduralWeaponFallback(wId, wMat) {
+    const g = new THREE.Group();
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 6), hiltMat);
+    grip.rotation.x = Math.PI * 0.5;
+    grip.position.z = -0.04;
+    g.add(grip);
+
+    if (wId === 'axe') {
+      const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.85, 6), bowWoodMat);
+      haft.rotation.x = Math.PI * 0.5;
+      haft.position.z = 0.36;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.22), wMat);
+      head.position.set(0, 0.06, 0.68);
+      g.add(haft, head);
+    } else if (wId === 'hammer' || wId === 'mace') {
+      const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.96, 6), bowWoodMat);
+      haft.rotation.x = Math.PI * 0.5;
+      haft.position.z = 0.42;
+      const head = new THREE.Mesh(
+        wId === 'hammer' ? new THREE.BoxGeometry(0.24, 0.16, 0.16) : new THREE.OctahedronGeometry(0.11, 0),
+        wMat
+      );
+      head.position.set(0, 0, 0.86);
+      g.add(haft, head);
+    } else if (wId === 'twin') {
+      const guard = new THREE.Mesh(tsubaGeom, trimMat);
+      guard.rotation.x = Math.PI * 0.5;
+      guard.position.z = 0.05;
+      const dagger = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.036, 0.46), wMat);
+      dagger.position.set(0, 0.01, 0.28);
+      g.add(guard, dagger);
+    } else if (wId === 'odachi') {
+      const guard = new THREE.Mesh(tsubaGeom, trimMat);
+      guard.rotation.x = Math.PI * 0.5;
+      guard.position.z = 0.06;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.055, 1.32), wMat);
+      blade.position.set(0, 0.02, 0.72);
+      g.add(guard, blade);
+    } else {
+      const guard = new THREE.Mesh(tsubaGeom, trimMat);
+      guard.rotation.x = Math.PI * 0.5;
+      guard.position.z = 0.05;
+      const blade = new THREE.Mesh(bladeGeom, wMat);
+      blade.position.set(0, 0.02, 0.52);
+      g.add(guard, blade);
+    }
+    return g;
+  }
+
+  function attachEnemyWeaponVisuals(handle, wSpec, readyKey = null) {
+    const wId = wSpec.id;
+    const isMelee = handle.style !== 'bow';
+    if (isMelee && wSpec.modelKey && wSpec.modelKey !== 'mythical_bow' && !handle._meleeMounted) {
+      if (!readyKey || readyKey === wSpec.modelKey) {
+        ensureWeaponModel(wSpec.modelKey);
+        const gltfMesh = buildDownloadedWeaponMesh({ ...wSpec, targetLength: (wSpec.targetLength || 1.0) * 0.86 }, 1);
+        if (gltfMesh) {
+          while (handle.swordGroup.children.length) handle.swordGroup.remove(handle.swordGroup.children[0]);
+          handle.swordGroup.add(gltfMesh);
+          if (wId === 'twin') {
+            while (handle.offhandWeaponGroup.children.length) handle.offhandWeaponGroup.remove(handle.offhandWeaponGroup.children[0]);
+            handle.offhandWeaponGroup.add(gltfMesh.clone(true));
+          }
+          handle._meleeMounted = true;
+        }
+      }
+    }
+    if ((handle.style === 'bow' || handle.style === 'hybrid') && !handle._bowMounted) {
+      if (!readyKey || readyKey === 'bow_golden') {
+        ensureWeaponModel('bow_golden');
+        const gltfBow = buildMythicalBow(1);
+        if (gltfBow) {
+          gltfBow.scale.setScalar(0.76);
+          while (handle.bowGroup.children.length) handle.bowGroup.remove(handle.bowGroup.children[0]);
+          handle.bowGroup.add(gltfBow);
+          handle.bowGroup.add(handle.bowArrow);
+          if (readyKey === 'bow_golden') handle._bowMounted = true;
+        }
+      }
+    }
+  }
+
+  onWeaponModelReady((readyKey) => {
+    for (const e of enemies) {
+      if (e.weaponSpec) {
+        attachEnemyWeaponVisuals(e, e.weaponSpec, readyKey);
+      }
+    }
+  });
+
   function buildBotMesh(s) {
     const group = new THREE.Group();
     group.position.set(s.x, s.y, s.z);
+
+    const wId = pickRandomWeaponId(s.style);
+    const wSpec = WEAPONS[wId] || WEAPONS.katana;
 
     const bodyMat = s.style === 'hybrid' ? masterArmorMat : s.style === 'bow' ? archerArmorMat : armorMat;
     const torso = new THREE.Mesh(torsoGeom, bodyMat);
@@ -181,6 +216,7 @@ export function createEnemySystem(scene, colliders) {
     const eCoreMat = coreMat.clone();
     if (s.style === 'bow') eCoreMat.emissive.setHex(0x22d3ee);
     else if (s.style === 'hybrid') eCoreMat.emissive.setHex(0xff9f1c);
+    else eCoreMat.emissive.setHex(wSpec.edgeColor || 0xff3314);
     const visor = new THREE.Mesh(visorGeom, eCoreMat);
     visor.position.set(0, 1.46, 0.12);
     group.add(visor);
@@ -201,35 +237,32 @@ export function createEnemySystem(scene, colliders) {
     legR.castShadow = true;
     group.add(legL, legR);
 
-    // Right Arm + Curved Katana Sword
+    // Right Arm + Randomized 3D Weapon (Katana, Twin Daggers, Odachi, Estoc, Battle Axe, War Hammer, Saber, or Mace)
     const rArmPivot = new THREE.Group();
     rArmPivot.position.set(-0.27, 1.15, 0);
     const rArmMesh = new THREE.Mesh(armGeom, bodyMat);
     rArmMesh.position.y = -0.2;
     rArmPivot.add(rArmMesh);
 
-    const swordGroup = new THREE.Group();
-    swordGroup.position.set(0, -0.4, 0.08);
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 6), hiltMat);
-    grip.rotation.x = Math.PI * 0.5;
-    grip.position.z = -0.06;
-    const tsuba = new THREE.Mesh(tsubaGeom, trimMat);
-    tsuba.rotation.x = Math.PI * 0.5;
-    tsuba.position.z = 0.05;
     const katanaBladeMat = bladeMat.clone();
-    const blade = new THREE.Mesh(bladeGeom, katanaBladeMat);
-    blade.position.set(0, 0.02, 0.52);
-    swordGroup.add(grip, tsuba, blade);
+    katanaBladeMat.emissive.setHex(wSpec.edgeColor || 0xff4020);
+    const swordGroup = buildProceduralWeaponFallback(wId, katanaBladeMat);
+    swordGroup.position.set(0, -0.4, 0.08);
     swordGroup.visible = s.style === 'sword' || s.style === 'hybrid';
     rArmPivot.add(swordGroup);
     group.add(rArmPivot);
 
-    // Left Arm + Ornate Yumi Bow + Nocked Arrow
+    // Left Arm + Yumi/Golden Bow (+ optional offhand Twin Dagger!)
     const lArmPivot = new THREE.Group();
     lArmPivot.position.set(0.27, 1.15, 0);
     const lArmMesh = new THREE.Mesh(armGeom, bodyMat);
     lArmMesh.position.y = -0.2;
     lArmPivot.add(lArmMesh);
+
+    const offhandWeaponGroup = wId === 'twin' ? buildProceduralWeaponFallback('twin', katanaBladeMat) : new THREE.Group();
+    offhandWeaponGroup.position.set(0, -0.4, 0.08);
+    offhandWeaponGroup.visible = wId === 'twin' && s.style === 'sword';
+    lArmPivot.add(offhandWeaponGroup);
 
     const bowGroup = new THREE.Group();
     bowGroup.position.set(0, -0.38, 0.14);
@@ -250,11 +283,6 @@ export function createEnemySystem(scene, colliders) {
     splatRing.visible = false;
     group.add(splatRing);
 
-    const resolvedModelType = s.modelType || (s.style === 'bow' ? 'archer' : s.style === 'hybrid' ? 'fallen' : 'samurai');
-    const modelWrap = new THREE.Group();
-    group.add(modelWrap);
-
-    const placeholderParts = [torso, head, shL, shR, legL, legR, rArmPivot, lArmPivot];
     const handle = {
       group,
       torso,
@@ -263,93 +291,26 @@ export function createEnemySystem(scene, colliders) {
       rArmPivot,
       lArmPivot,
       swordGroup,
+      offhandWeaponGroup,
       bowGroup,
       bowArrow,
       katanaBladeMat,
       eCoreMat,
       splatRing,
-      modelVisual: modelWrap,
-      hasGlbVisual: false,
-      mixer: null,
-      actions: {},
-      activeAnim: '',
+      style: s.style,
+      weaponId: wId,
+      weaponName: wSpec.name,
+      weaponSpec: wSpec,
+      _weaponMeshMounted: false,
       deathTimer: 0,
     };
 
-    loadEnemyModelAsset(resolvedModelType).then((asset) => {
-      if (!asset || !group.parent) return;
-      const obj = asset.hasSkin ? cloneSkinned(asset.scene) : asset.scene.clone(true);
-      const scale = asset.cfg.targetHeight / asset.rawH;
-      obj.scale.setScalar(scale);
-      obj.rotation.y = asset.cfg.rotY || 0;
-      const rotY = obj.rotation.y;
-      const cosR = Math.cos(rotY);
-      const sinR = Math.sin(rotY);
-      const cx = (asset.rawCx * cosR + asset.rawCz * sinR) * scale;
-      const cz = (-asset.rawCx * sinR + asset.rawCz * cosR) * scale;
-      obj.position.set(-cx, -asset.rawMinY * scale, -cz);
-      obj.updateMatrixWorld(true);
-      modelWrap.add(obj);
-      handle.hasGlbVisual = true;
-      for (const p of placeholderParts) p.visible = false;
-
-      // Setup skeletal AnimationMixer & actions (Idle, Walk, Run, Slash/Draw/Aim/Release, Hit, Death)
-      if (asset.animations && asset.animations.length > 0) {
-        const mixer = new THREE.AnimationMixer(obj);
-        const actions = {};
-        for (const clip of asset.animations) {
-          const act = mixer.clipAction(clip);
-          if (/death/i.test(clip.name)) {
-            act.setLoop(THREE.LoopOnce, 1);
-            act.clampWhenFinished = true;
-          } else if (/slash|kick|release|hit/i.test(clip.name)) {
-            act.setLoop(THREE.LoopOnce, 1);
-            act.clampWhenFinished = true;
-          }
-          actions[clip.name.toLowerCase()] = act;
-        }
-        handle.mixer = mixer;
-        handle.actions = actions;
-        const initAct = actions.idle || Object.values(actions)[0];
-        if (initAct) {
-          initAct.play();
-          handle.activeAnim = 'idle';
-          mixer.update(Math.random() * 0.8);
-        }
-      }
-
-      // Small hovering status crest above enemy crown (clean telegraph without floating sticks!)
-      visor.visible = true;
-      visor.position.set(0, asset.cfg.targetHeight + 0.16, 0.0);
-      visor.scale.set(0.46, 0.46, 0.46);
-    });
+    if (attachEnemyWeaponVisuals(handle, wSpec)) {
+      handle._weaponMeshMounted = true;
+    }
 
     enemyGroup.add(group);
     return handle;
-  }
-
-  function playEnemyAnim(e, stateName, speed = 1.0, fade = 0.14) {
-    if (!e.mixer || !e.actions) return;
-    const key = stateName.toLowerCase();
-    const next =
-      e.actions[key] ||
-      (key === 'slash' ? e.actions.kick : null) ||
-      (key === 'draw' ? e.actions.aim : null) ||
-      (key === 'run' ? e.actions.walk : null) ||
-      e.actions.idle;
-    if (!next) return;
-    if (e.activeAnim === key) {
-      next.timeScale = speed;
-      return;
-    }
-    const prev = e.actions[e.activeAnim];
-    e.activeAnim = key;
-    next.reset();
-    next.timeScale = speed;
-    next.play();
-    if (prev && prev !== next) {
-      prev.crossFadeTo(next, fade, true);
-    }
   }
 
   function rebuildEnemiesForMap(mapId) {
@@ -360,7 +321,7 @@ export function createEnemySystem(scene, colliders) {
     const list = MAP_SPECS[mapId] || MAP_SPECS.greybox;
     for (const s of list) {
       const visuals = buildBotMesh(s);
-      enemies.push({
+      Object.assign(visuals, {
         id: s.id,
         name: s.name,
         style: s.style,
@@ -386,8 +347,8 @@ export function createEnemySystem(scene, colliders) {
         bowDraw: 0,
         activeWeapon: s.style === 'bow' ? 'bow' : 'sword',
         patrolPhase: Math.random() * Math.PI * 2,
-        ...visuals,
       });
+      enemies.push(visuals);
     }
   }
   rebuildEnemiesForMap(activeMapId);
@@ -458,8 +419,10 @@ export function createEnemySystem(scene, colliders) {
     return true;
   }
 
-  function defaultVisorHex(style) {
-    return style === 'bow' ? 0x22d3ee : style === 'hybrid' ? 0xff9f1c : 0xff3314;
+  function defaultVisorHex(e) {
+    if (e.style === 'bow') return 0x22d3ee;
+    if (e.style === 'hybrid') return 0xff9f1c;
+    return e.weaponSpec?.edgeColor || 0xff3314;
   }
 
   function step(dt, player, isPlayerHidden = false, combatCallbacks = null, focusX = player.x, focusZ = player.z) {
@@ -468,14 +431,6 @@ export function createEnemySystem(scene, colliders) {
     const canAttack = !!(combatCallbacks && combatCallbacks.active);
 
     for (const e of enemies) {
-      if (e.deathTimer > 0) {
-        e.deathTimer = Math.max(0, e.deathTimer - dt);
-        if (e.mixer) e.mixer.update(dt);
-        if (e.deathTimer === 0) {
-          e.group.visible = false;
-        }
-        continue;
-      }
       if (e.respawnTimer > 0) {
         e.respawnTimer = Math.max(0, e.respawnTimer - dt);
         if (e.respawnTimer === 0) {
@@ -494,39 +449,27 @@ export function createEnemySystem(scene, colliders) {
           e.group.visible = true;
           e.splatRing.visible = false;
           e.bowArrow.visible = false;
-          if (e.mixer) playEnemyAnim(e, 'idle', 1.0, 0.05);
         }
         continue;
       }
 
-      // GTA-style distance AI sleep & focus-aware mesh culling beyond 68m
+      // GTA-style distance AI sleep & focus-aware mesh culling beyond 70m
       const fdx = focusX - e.x;
       const fdz = focusZ - e.z;
       const fDistSq = fdx * fdx + fdz * fdz;
       const pdx = player.x - e.x;
       const pdz = player.z - e.z;
       const pDistSq = pdx * pdx + pdz * pdz;
-      if (fDistSq > 68 * 68) {
+      if (fDistSq > 70 * 70) {
         e.group.visible = false;
         continue;
       }
       e.group.visible = true;
-      if (pDistSq > 80 * 80) {
-        // Distant idle enemies visible to FreeCam still keep clean idle pose without full AI/physics
-        if (e.mixer && e.hasGlbVisual) {
-          e._animAccum = (e._animAccum || 0) + dt;
-          e._lodTick = ((e._lodTick || 0) + 1) % 4;
-          if (e._lodTick === 0) {
-            e.mixer.update(Math.min(e._animAccum, 0.1));
-            e._animAccum = 0;
-          }
-        }
-        continue;
-      }
+      if (pDistSq > 80 * 80) continue;
 
       if (e.flashTimer > 0) {
         e.flashTimer = Math.max(0, e.flashTimer - dt);
-        e.eCoreMat.emissive.setHex(e.flashTimer > 0 ? 0xffffff : e.splatted ? 0xffd166 : defaultVisorHex(e.style));
+        e.eCoreMat.emissive.setHex(e.flashTimer > 0 ? 0xffffff : e.splatted ? 0xffd166 : defaultVisorHex(e));
       }
 
       if (e.staggerTimer > 0) {
@@ -538,7 +481,7 @@ export function createEnemySystem(scene, colliders) {
         if (e.staggerTimer === 0) {
           e.splatted = false;
           e.splatRing.visible = false;
-          e.eCoreMat.emissive.setHex(defaultVisorHex(e.style));
+          e.eCoreMat.emissive.setHex(defaultVisorHex(e));
         }
       }
 
@@ -547,6 +490,10 @@ export function createEnemySystem(scene, colliders) {
       }
 
       let moveSpeedVisual = 0;
+      const wSpec = e.weaponSpec || WEAPONS.katana;
+      const reachMult = Math.max(0.88, Math.min(1.22, (wSpec.hitRadius || 2.6) / 2.6));
+      const spdMult = wSpec.swingSpeedMult || 1.0;
+
       const knockSpeed = Math.hypot(e.vx, e.vz);
       if (knockSpeed > 0.2) {
         const nx = e.x + e.vx * dt;
@@ -592,7 +539,9 @@ export function createEnemySystem(scene, colliders) {
           } else {
             e.activeWeapon = e.style;
           }
-          e.swordGroup.visible = e.style === 'sword' || (e.style === 'hybrid' && e.activeWeapon === 'sword');
+          const usingMelee = e.activeWeapon === 'sword';
+          e.swordGroup.visible = usingMelee;
+          e.offhandWeaponGroup.visible = usingMelee && e.weaponId === 'twin';
           e.bowGroup.visible = e.style === 'bow' || (e.style === 'hybrid' && e.activeWeapon === 'bow');
 
           if (!canAttack) {
@@ -600,7 +549,7 @@ export function createEnemySystem(scene, colliders) {
             e.meleeSwing = 0;
             e.bowDraw = 0;
             e.bowArrow.visible = false;
-          } else if (e.activeWeapon === 'sword') {
+          } else if (usingMelee) {
             e.bowDraw = 0;
             e.bowArrow.visible = false;
 
@@ -609,26 +558,25 @@ export function createEnemySystem(scene, colliders) {
               e.katanaBladeMat.emissive.setHex(0xffaa22);
               e.katanaBladeMat.emissiveIntensity = 0.85;
               if (e.meleeWindup === 0) {
-                e.meleeSwing = 0.24;
+                e.meleeSwing = 0.24 / Math.min(1.25, spdMult);
                 e.meleeHitDealt = false;
               }
             } else if (e.meleeSwing > 0) {
               e.meleeSwing = Math.max(0, e.meleeSwing - dt);
               if (!e.meleeHitDealt && e.meleeSwing <= 0.16) {
                 e.meleeHitDealt = true;
-                if (dist <= 2.75 && Math.abs(player.y - e.y) < 2.2) {
+                if (dist <= 2.75 * reachMult && Math.abs(player.y - e.y) < 2.2) {
                   combatCallbacks.onBotSwordStrike?.(e);
                 }
               }
               if (e.meleeSwing === 0) {
-                e.katanaBladeMat.emissive.setHex(0xff4020);
+                e.katanaBladeMat.emissive.setHex(wSpec.edgeColor || 0xff4020);
                 e.katanaBladeMat.emissiveIntensity = 0.18;
               }
             } else {
-              // Advance toward player while honoring tether and obstacles
               const tether = Math.hypot(e.x - e.spawn.x, e.z - e.spawn.z);
               if (dist > 1.85 && tether < 10.5) {
-                const stepDist = Math.min(3.15 * dt, dist - 1.65);
+                const stepDist = Math.min((2.8 + 0.35 * spdMult) * dt, dist - 1.65);
                 const nx = e.x + (dx / dist) * stepDist;
                 const nz = e.z + (dz / dist) * stepDist;
                 if (!blockedAt(nx, e.y, nz, e.radius)) {
@@ -637,13 +585,12 @@ export function createEnemySystem(scene, colliders) {
                   moveSpeedVisual = 1.0;
                 }
               }
-              if (dist <= 2.4 && e.attackCooldown <= 0 && Math.abs(player.y - e.y) < 2.2) {
-                e.meleeWindup = 0.38;
-                e.attackCooldown = 1.45;
+              if (dist <= 2.4 * reachMult && e.attackCooldown <= 0 && Math.abs(player.y - e.y) < 2.2) {
+                e.meleeWindup = 0.38 / Math.max(0.75, spdMult);
+                e.attackCooldown = 1.45 / Math.max(0.75, spdMult);
               }
             }
           } else {
-            // Bow Combat AI: keep spacing & fire arrow with clear LOS
             e.meleeWindup = 0;
             e.meleeSwing = 0;
             if (e.bowDraw > 0) {
@@ -655,7 +602,7 @@ export function createEnemySystem(scene, colliders) {
                   const flightLead = Math.min(0.45, dist / 32);
                   const aimDx = player.x + (player.vx || 0) * flightLead * 0.55 - e.x;
                   const aimDz = player.z + (player.vz || 0) * flightLead * 0.55 - e.z;
-                  const aimDy = dy + 0.09 * dist * 0.35; // gentle gravity arc lift
+                  const aimDy = dy + 0.09 * dist * 0.35;
                   combatCallbacks.onBotShootArrow?.(e, aimDx, aimDy, aimDz);
                 }
                 e.attackCooldown = 1.9;
@@ -682,13 +629,14 @@ export function createEnemySystem(scene, colliders) {
           e.meleeSwing = 0;
           e.bowDraw = 0;
           e.bowArrow.visible = false;
-          e.katanaBladeMat.emissive.setHex(0xff4020);
+          e.katanaBladeMat.emissive.setHex(wSpec.edgeColor || 0xff4020);
           e.katanaBladeMat.emissiveIntensity = 0.18;
           if (e.style === 'hybrid') {
             e.swordGroup.visible = true;
+            e.offhandWeaponGroup.visible = e.weaponId === 'twin';
             e.bowGroup.visible = true;
           }
-          if (e.flashTimer <= 0) e.eCoreMat.emissive.setHex(defaultVisorHex(e.style));
+          if (e.flashTimer <= 0) e.eCoreMat.emissive.setHex(defaultVisorHex(e));
 
           e.patrolPhase += dt * 1.1;
           const off = Math.sin(e.patrolPhase) * e.spawn.patrolSpan;
@@ -705,55 +653,24 @@ export function createEnemySystem(scene, colliders) {
         }
       }
 
-      // Limb & skeletal animation update
+      // Crisp articulated Sentinel mannequin animation
       e.group.position.set(e.x, e.y, e.z);
       e.group.rotation.y = e.yaw;
       const walkSwing = moveSpeedVisual > 0.05 ? Math.sin(now * 9.5 + e.spawn.x) * 0.45 * moveSpeedVisual : 0;
-      if (e.mixer && e.hasGlbVisual) {
-        let nextClip = 'idle';
-        let clipSpeed = 1.0;
-        if (e.staggerTimer > 0) {
-          nextClip = 'hit';
-          clipSpeed = 1.15;
-        } else if (e.meleeWindup > 0 || e.meleeSwing > 0) {
-          nextClip = 'slash';
-          clipSpeed = 1.65;
-        } else if (e.bowDraw > 0) {
-          nextClip = e.bowDraw > 0.25 ? 'draw' : 'aim';
-          clipSpeed = 1.3;
-        } else if (moveSpeedVisual > 0.75) {
-          nextClip = 'run';
-          clipSpeed = 1.1;
-        } else if (moveSpeedVisual > 0.05) {
-          nextClip = 'walk';
-          clipSpeed = 1.05;
-        }
-        playEnemyAnim(e, nextClip, clipSpeed, 0.14);
-        if (fDistSq > 42 * 42) {
-          e._animAccum = (e._animAccum || 0) + dt;
-          e._lodTick = ((e._lodTick || 0) + 1) % 3;
-          if (e._lodTick === 0) {
-            e.mixer.update(Math.min(e._animAccum, 0.08));
-            e._animAccum = 0;
-          }
-        } else {
-          e.mixer.update(Math.min(dt, 0.05));
-          e._animAccum = 0;
-        }
-      } else {
-        e.torso.rotation.x = e.splatted ? -0.32 : moveSpeedVisual * 0.12;
-        e.legL.rotation.x = walkSwing;
-        e.legR.rotation.x = -walkSwing;
+      e.torso.rotation.x = e.splatted ? -0.32 : moveSpeedVisual * 0.12;
+      e.legL.rotation.x = walkSwing;
+      e.legR.rotation.x = -walkSwing;
 
-        if (e.meleeWindup > 0) {
-          const wProg = 1 - e.meleeWindup / 0.38;
-          e.rArmPivot.rotation.set(-2.25 * wProg - 0.3, 0, -0.35);
-        } else if (e.meleeSwing > 0) {
-          const sProg = 1 - e.meleeSwing / 0.24;
-          e.rArmPivot.rotation.set(-2.35 + sProg * 3.15, 0.35 * sProg, -0.2);
-        } else {
-          e.rArmPivot.rotation.set(-0.35 - walkSwing * 0.4, 0, -0.15);
-        }
+      if (e.meleeWindup > 0) {
+        const wProg = 1 - e.meleeWindup / (0.38 / Math.max(0.75, spdMult));
+        e.rArmPivot.rotation.set(-2.25 * wProg - 0.3, 0, -0.35);
+        if (e.weaponId === 'twin') e.lArmPivot.rotation.set(-1.8 * wProg - 0.25, 0, 0.32);
+      } else if (e.meleeSwing > 0) {
+        const sProg = 1 - e.meleeSwing / (0.24 / Math.min(1.25, spdMult));
+        e.rArmPivot.rotation.set(-2.35 + sProg * 3.15, 0.35 * sProg, -0.2);
+        if (e.weaponId === 'twin') e.lArmPivot.rotation.set(-1.95 + sProg * 2.8, -0.3 * sProg, 0.2);
+      } else {
+        e.rArmPivot.rotation.set(-0.35 - walkSwing * 0.4, 0, -0.15);
         if (e.bowDraw > 0) {
           e.lArmPivot.rotation.set(-1.42, -0.2, 0.12);
         } else {
@@ -786,7 +703,7 @@ export function createEnemySystem(scene, colliders) {
     if (!enabled) return [];
     const hits = [];
     for (const e of enemies) {
-      if (e.deathTimer > 0 || e.respawnTimer > 0) continue;
+      if (e.respawnTimer > 0) continue;
       const dist = Math.hypot(e.x - playerX, e.z - playerZ);
       if (dist > radius || Math.abs(e.y - playerY) > 2.2) continue;
 
@@ -811,13 +728,8 @@ export function createEnemySystem(scene, colliders) {
       e.hp -= damage;
 
       if (finisher || e.hp <= 0) {
-        e.deathTimer = e.mixer && e.actions?.death ? 1.4 : 0.0;
         e.respawnTimer = 8.0;
-        if (e.deathTimer > 0) {
-          playEnemyAnim(e, 'death', 1.1, 0.08);
-        } else {
-          e.group.visible = false;
-        }
+        e.group.visible = false;
         e.splatRing.visible = false;
         e.bowArrow.visible = false;
         hits.push({ enemy: e, finisher: true, stealthKill, x: e.x, y: e.y + 1.0, z: e.z });
@@ -858,7 +770,15 @@ export function createEnemySystem(scene, colliders) {
     setEnabled,
     setActiveMap,
     setPrewarmVisible,
-    isReady: () => enemyModelsSettled >= ENEMY_MODEL_COUNT && enemies.every((e) => e.hasGlbVisual),
-    getTextures: () => enemyAssetTextures,
+    isReady: () => true,
+    getDiag: () => ({
+      settled: 1,
+      totalModels: 1,
+      withVisual: enemies.length,
+      totalEnemies: enemies.length,
+      weapons: enemies.map((e) => `${e.id}:${e.weaponId}`).slice(0, 12),
+      missing: [],
+    }),
+    getTextures: () => [],
   };
 }

@@ -138,7 +138,7 @@ export function createTrimeshCollider(obj, cellSize = 1.8) {
     const triCount = Math.floor(count / 3);
     if (triCount <= 0) return;
     // Cap ultra-dense single sculpts around 36,000 tris so structural walls never suffer stride holes
-    const stride = triCount > 36000 ? Math.ceil(triCount / 36000) : 1;
+    const stride = triCount > 16000 ? Math.ceil(triCount / 16000) : 1;
     const sampled = Math.ceil(triCount / stride);
     totalTris += sampled;
     meshJobs.push({ child, pos, idx, count, stride });
@@ -244,7 +244,7 @@ export function extractLocalTrimeshTemplate(sceneRoot) {
     const count = idx ? idx.count : pos.count;
     const triCount = Math.floor(count / 3);
     if (triCount <= 0) return;
-    const stride = triCount > 36000 ? Math.ceil(triCount / 36000) : 1;
+    const stride = triCount > 16000 ? Math.ceil(triCount / 16000) : 1;
     totalTris += Math.ceil(triCount / stride);
     meshJobs.push({ child, pos, idx, count, stride });
   });

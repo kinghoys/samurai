@@ -466,6 +466,8 @@ export function createCharacter() {
       bowDraw,
       swimming = false,
       inWater = false,
+      inBoat = false,
+      boatRowSpeed = 0,
       guarding = false,
       parryActive = false,
     } = state;
@@ -551,7 +553,25 @@ export function createCharacter() {
     let lHandRotX = 0.2, lHandRotY = 0, lHandRotZ = 0.1;
     let spinY = 0;
 
-    if (mode === 'climb' && climb) {
+    if (inBoat) {
+      const rowPhase = performance.now() * 0.006 * (0.4 + Math.min(1.8, Math.abs(boatRowSpeed)));
+      const stroke = Math.abs(boatRowSpeed) > 0.25 ? Math.sin(rowPhase) : 0;
+      const lift = Math.abs(boatRowSpeed) > 0.25 ? Math.cos(rowPhase) : 0;
+      pelvisY = 0.56;
+      pelvisZ = 0.04;
+      torsoPitch = 0.14 + stroke * 0.14;
+      headPitch = -0.06;
+      lHipX = -1.28;
+      rHipX = -1.28;
+      lKneeX = 1.24;
+      rKneeX = 1.24;
+      lShoX = -0.82 + stroke * 0.34;
+      rShoX = -0.82 + stroke * 0.34;
+      lShoZ = 0.24;
+      rShoZ = -0.24;
+      lElbX = -0.58 - lift * 0.24;
+      rElbX = -0.58 - lift * 0.24;
+    } else if (mode === 'climb' && climb) {
       const t = climb.progress;
       const swordInHand = !swordHolstered;
       if (t < 0.52) {

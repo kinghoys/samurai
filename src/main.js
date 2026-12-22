@@ -46,14 +46,14 @@ roomEnv.dispose();
 pmrem.dispose();
 
 scene.background = new THREE.Color(0x3b5e73);
-scene.fog = new THREE.Fog(0x3b5e73, 55, 128);
+scene.fog = new THREE.Fog(0x3b5e73, 95, 340);
 
 // Telephoto-style FOV for crisp tilt-shift miniature look
 const camera = new THREE.PerspectiveCamera(
   36,
   window.innerWidth / window.innerHeight,
   0.08,
-  180
+  420
 );
 camera.rotation.order = 'YXZ';
 scene.add(camera);
@@ -403,6 +403,10 @@ const freeCam = {
 };
 
 function resetCourse(silent = false) {
+  if (typeof activeBoat !== 'undefined' && activeBoat) {
+    activeBoat.occupied = false;
+    activeBoat = null;
+  }
   koTimer = 0;
   localRagdollHandle = null;
   elKoBanner?.classList.add('hidden');
@@ -474,6 +478,10 @@ function setActiveMap(nextMapId, silent = false) {
 }
 
 function respawnAtCheckpoint() {
+  if (activeBoat) {
+    activeBoat.occupied = false;
+    activeBoat = null;
+  }
   player = createPlayerState(currentCheckpoint);
   camState.focus.set(player.x, player.y + 1.1, player.z);
   if (fpMode) {
@@ -491,8 +499,136 @@ let jumpQueuedPress = false;
 let jumpQueuedRelease = false;
 let crouchQueuedPress = false;
 let dashQueuedPress = false;
+let boatToggleQueued = false;
+let activeBoat = null;
 let rmbDown = false;
 let lastMouseX = 0;
+
+function getBoatsList() {
+  return activeMapId === 'samurai' ? samuraiMap.boats || [] : [];
+}
+
+function findNearestBoat(px, pz, maxDist = 4.4) {
+  const list = getBoatsList();
+  let best = null;
+  let bestD = maxDist * maxDist;
+  for (let i = 0; i < list.length; i++) {
+    const bt = list[i];
+    if (bt.occupied) continue;
+    const dx = px - bt.body.x;
+    const dz = pz - bt.body.z;
+    const d = dx * dx + dz * dz;
+    if (d < bestD) {
+      bestD = d;
+      best = bt;
+    }
+  }
+  return best;
+}
+
+function isWaterForBoat(bx, bz) {
+  if (activeMapId !== 'samurai') return false;
+  const zones = samuraiMap.waterZones || [];
+  let inWaterArea = bx < -244.0 || bx > 326.0 || bz < -224.0 || bz > 204.0;
+  if (!inWaterArea) {
+    for (let i = 0; i < zones.length; i++) {
+      const w = zones[i];
+      if (bx >= w.minX && bx <= w.maxX && bz >= w.minZ && bz <= w.maxZ && w.surfaceY <= 0.08) {
+        inWaterArea = true;
+        break;
+      }
+    }
+  }
+  if (!inWaterArea) return false;
+  const r = 0.85;
+  const near = colliders.spatialGrid ? colliders.spatialGrid.query(bx - r - 1, bz - r - 1, bx + r + 1, bz + r + 1, []) : colliders;
+  for (let i = 0; i < near.length; i++) {
+    const c = near[i];
+    if (c.type !== 'box') continue;
+    if (c.maxY <= 0.25 || c.minY >= 1.55) continue;
+    if (bx + r > c.minX && bx - r < c.maxX && bz + r > c.minZ && bz - r < c.maxZ) return false;
+  }
+  return true;
+}
+
+function boardBoat(bt) {
+  if (!bt || bt.occupied) return false;
+  activeBoat = bt;
+  bt.occupied = true;
+  bt.vx = 0;
+  bt.vz = 0;
+  const sy = Math.sin(bt.body.yaw);
+  const cy = Math.cos(bt.body.yaw);
+  player.x = bt.body.x - sy * Math.abs(bt.seatLocalZ);
+  player.y = bt.body.y + bt.seatLocalY;
+  player.z = bt.body.z - cy * Math.abs(bt.seatLocalZ);
+  player.prevX = player.x;
+  player.prevY = player.y;
+  player.prevZ = player.z;
+  player.vx = 0;
+  player.vy = 0;
+  player.vz = 0;
+  player.yaw = bt.body.yaw;
+  player.mode = 'normal';
+  player.grounded = true;
+  player.inWater = false;
+  player.swimming = false;
+  showToast(`Boarded ${bt.label} · WASD Sail · Shift Boost · [E/Space] Disembark`, 3.5);
+  return true;
+}
+
+function disembarkBoat() {
+  if (!activeBoat) return false;
+  const bt = activeBoat;
+  bt.occupied = false;
+  bt.vx *= 0.25;
+  bt.vz *= 0.25;
+  activeBoat = null;
+  const yaw = bt.body.yaw;
+  // Probe radial dry dock/beach landing spots around the boat before defaulting to shallow water side
+  let landSpot = null;
+  for (let a = 0; a < 8 && !landSpot; a++) {
+    const ang = yaw + (a * Math.PI) / 4;
+    for (const dist of [2.1, 2.9, 3.6]) {
+      const tx = bt.body.x + Math.cos(ang) * dist;
+      const tz = bt.body.z + Math.sin(ang) * dist;
+      const near = colliders.spatialGrid ? colliders.spatialGrid.query(tx - 0.5, tz - 0.5, tx + 0.5, tz + 0.5, []) : colliders;
+      let groundY = null;
+      let blocked = false;
+      for (let i = 0; i < near.length; i++) {
+        const c = near[i];
+        if (c.type !== 'box') continue;
+        if (tx > c.minX && tx < c.maxX && tz > c.minZ && tz < c.maxZ) {
+          if (c.maxY > 1.35 && c.minY < 1.8) { blocked = true; break; }
+          if (c.maxY >= -0.02 && c.maxY <= 1.25) groundY = Math.max(groundY ?? -1, c.maxY);
+        }
+      }
+      if (!blocked && groundY !== null) {
+        landSpot = { x: tx, y: groundY + 0.04, z: tz };
+        break;
+      }
+    }
+  }
+  if (landSpot) {
+    player.x = landSpot.x;
+    player.y = landSpot.y;
+    player.z = landSpot.z;
+    player.grounded = true;
+  } else {
+    player.x = bt.body.x + Math.cos(yaw) * 1.45;
+    player.y = 0.25;
+    player.z = bt.body.z - Math.sin(yaw) * 1.45;
+    player.grounded = false;
+  }
+  player.prevX = player.x;
+  player.prevY = player.y;
+  player.prevZ = player.z;
+  player.vx = 0;
+  player.vy = 0;
+  player.vz = 0;
+  showToast('Disembarked 2-Person Boat');
+  return true;
+}
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !e.repeat) {
@@ -561,6 +697,9 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyR' && !e.repeat) {
     resetCourse();
+  }
+  if (e.code === 'KeyE' && !e.repeat && !freeCam.enabled) {
+    boatToggleQueued = true;
   }
   if (e.code === 'KeyF' && !e.repeat) {
     if (!currentWeapon.isRanged && player.mode !== 'hang' && player.mode !== 'climb') {
@@ -925,11 +1064,11 @@ function toggleFreeCam(force = null) {
     const euler = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
     freeCam.yaw = euler.y;
     freeCam.pitch = THREE.MathUtils.clamp(euler.x, -1.52, 1.52);
-    camera.far = 380;
+    camera.far = 1600;
     camera.updateProjectionMatrix();
     if (scene.fog) {
-      scene.fog.near = 180;
-      scene.fog.far = 380;
+      scene.fog.near = 240;
+      scene.fog.far = 1280;
     }
     pipeline.setEnabled(false);
     character.root.visible = true;
@@ -939,11 +1078,11 @@ function toggleFreeCam(force = null) {
     showToast('DEV FREE-CAM ON · WASD Fly · Space/E Up · C/Q Down · Shift Fast · G Teleport · F9/0 Exit', 4.5);
   } else {
     freeCam.lmbDown = false;
-    camera.far = 180;
+    camera.far = 420;
     camera.updateProjectionMatrix();
     if (scene.fog) {
-      scene.fog.near = 55;
-      scene.fog.far = 128;
+      scene.fog.near = 95;
+      scene.fog.far = 340;
     }
     pipeline.setEnabled(!fpMode && tiltEnabled);
     character.root.visible = inHomeScreen ? true : !fpMode && koTimer <= 0;
@@ -1558,10 +1697,19 @@ async function prewarmShaders() {
     } else {
       renderer.compile(scene, camera);
     }
-    if (settings.shadows) {
-      renderer.shadowMap.needsUpdate = true;
+    // Warm 360-degree camera & shadow driver passes before gameplay so turning toward War-Camp/East never stalls
+    const savedPos = camera.position.clone();
+    const savedRot = camera.rotation.clone();
+    camera.position.set(0, 14, 16);
+    for (const wy of [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5]) {
+      camera.rotation.set(-0.35, wy, 0, 'YXZ');
+      camera.updateMatrixWorld();
+      if (settings.shadows && wy === Math.PI) renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
     }
+    camera.position.copy(savedPos);
+    camera.rotation.copy(savedRot);
+    camera.updateMatrixWorld();
     shadersPrewarmed = true;
   } catch (err) {
     console.warn('Shader prewarm warning:', err);
@@ -2105,18 +2253,85 @@ renderer.setAnimationLoop(() => {
       if (!runStarted && (Math.hypot(inp.moveX, inp.moveZ) > 0.1 || inp.jumpPressed || inp.dashPressed)) {
         runStarted = true;
       }
-      stepPlayer(
-        player,
-        inp,
-        colliders,
-        physicsEvents,
-        currentWeapon,
-        activeMapId === 'samurai' ? samuraiMap.waterZones : [],
-        activeMapId === 'samurai' ? samuraiMap.getWaterTime() : 0
-      );
+      if (boatToggleQueued) {
+        boatToggleQueued = false;
+        if (activeBoat) {
+          disembarkBoat();
+        } else {
+          const nearB = findNearestBoat(player.x, player.z, 4.4);
+          if (nearB) boardBoat(nearB);
+        }
+      }
+      if (activeBoat && (inp.jumpPressed || koTimer > 0)) {
+        disembarkBoat();
+      }
+      if (activeBoat) {
+        const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+        const turn = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
+        const boost = keys.has('ShiftLeft') ? 1.48 : 1.0;
+        const turnSign = fwd < 0 ? -1 : 1;
+        activeBoat.body.yaw += turn * 2.0 * FIXED_DT * turnSign;
+        const bYaw = activeBoat.body.yaw;
+        const dirX = Math.sin(bYaw);
+        const dirZ = Math.cos(bYaw);
+        const thrust = fwd * 26.5 * boost;
+        activeBoat.vx += dirX * thrust * FIXED_DT;
+        activeBoat.vz += dirZ * thrust * FIXED_DT;
+        const drag = Math.pow(0.968, FIXED_DT * 60);
+        activeBoat.vx *= drag;
+        activeBoat.vz *= drag;
+        const maxSpd = 14.0 * boost;
+        const spd = Math.hypot(activeBoat.vx, activeBoat.vz);
+        if (spd > maxSpd) {
+          activeBoat.vx = (activeBoat.vx / spd) * maxSpd;
+          activeBoat.vz = (activeBoat.vz / spd) * maxSpd;
+        }
+        const nextX = activeBoat.body.x + activeBoat.vx * FIXED_DT;
+        const nextZ = activeBoat.body.z + activeBoat.vz * FIXED_DT;
+        if (isWaterForBoat(nextX, activeBoat.body.z)) {
+          activeBoat.body.x = nextX;
+        } else {
+          activeBoat.vx *= -0.25;
+        }
+        if (isWaterForBoat(activeBoat.body.x, nextZ)) {
+          activeBoat.body.z = nextZ;
+        } else {
+          activeBoat.vz *= -0.25;
+        }
+        activeBoat.rowPhase += (Math.abs(fwd) * 6.5 + Math.abs(turn) * 3.0) * boost * FIXED_DT;
+        const swingAng = (Math.abs(fwd) > 0 || Math.abs(turn) > 0) ? Math.sin(activeBoat.rowPhase) * 0.42 : 0;
+        if (activeBoat.oarL) activeBoat.oarL.rotation.y = swingAng;
+        if (activeBoat.oarR) activeBoat.oarR.rotation.y = -swingAng;
 
-      // Respawn if fallen off the floating blue slab
-      if (player.y < -9) {
+        player.prevX = player.x;
+        player.prevY = player.y;
+        player.prevZ = player.z;
+        player.x = activeBoat.body.x - Math.sin(bYaw) * Math.abs(activeBoat.seatLocalZ);
+        player.y = activeBoat.body.y + activeBoat.seatLocalY;
+        player.z = activeBoat.body.z - Math.cos(bYaw) * Math.abs(activeBoat.seatLocalZ);
+        player.vx = activeBoat.vx;
+        player.vz = activeBoat.vz;
+        player.vy = 0;
+        player.yaw = bYaw;
+        player.grounded = true;
+        player.inWater = false;
+        player.swimming = false;
+        player.mode = 'normal';
+        physicsEvents.onWaterSplash && spd > 2.8 && Math.random() < 0.08 && physicsEvents.onWaterSplash(activeBoat.body.x, 0.04, activeBoat.body.z, 0.42);
+      } else {
+        stepPlayer(
+          player,
+          inp,
+          colliders,
+          physicsEvents,
+          currentWeapon,
+          activeMapId === 'samurai' ? samuraiMap.waterZones : [],
+          activeMapId === 'samurai' ? samuraiMap.getWaterTime() : 0
+        );
+      }
+
+      // Respawn if fallen off the floating greybox slab
+      if (player.y < -14) {
         respawnAtCheckpoint();
       }
 
@@ -2266,6 +2481,8 @@ renderer.setAnimationLoop(() => {
       bowDraw: bowState,
       swimming: !!player.swimming,
       inWater: !!player.inWater,
+      inBoat: !!activeBoat,
+      boatRowSpeed: activeBoat ? Math.hypot(activeBoat.vx, activeBoat.vz) : 0,
       guarding: isGuarding,
       parryActive: isParryActive,
     },
@@ -2610,7 +2827,7 @@ renderer.setAnimationLoop(() => {
           knockbackX: (dx / dl) * 9.5,
           knockbackY: 2.6,
           knockbackZ: (dz / dl) * 9.5,
-          isHeavy: bot.style === 'hybrid',
+          isHeavy: bot.style === 'hybrid' || (bot.weaponSpec?.damage || 2) >= 3,
         });
       },
       onBotShootArrow(bot, dx, dy, dz) {
@@ -2765,6 +2982,12 @@ renderer.setAnimationLoop(() => {
       elState.textContent = 'DEAD HANG';
       elState.style.color = '#ffd166';
     }
+  } else if (activeBoat) {
+    elState.textContent = `SAILING 2P BOAT (${Math.round(horizSpeed)} m/s) · [E] LEAVE`;
+    elState.style.color = '#38e8ff';
+  } else if (findNearestBoat(player.x, player.z, 4.4)) {
+    elState.textContent = '[E] BOARD 2P BOAT';
+    elState.style.color = '#ffe066';
   } else if (player.swimming) {
     elState.textContent = 'SWIMMING';
     elState.style.color = '#38e8ff';
@@ -3031,13 +3254,12 @@ renderer.setAnimationLoop(() => {
     camera.lookAt(camState.focus);
   }
 
-  // Keep directional shadow frustum texel-snapped & rate-limited while moving
-  // (avoids re-rendering 500+ shadow casters on every single frame at 60Hz when walking/sprinting!)
-  shadowTick = (shadowTick + 1) % 32;
+  // Rate-limit directional shadow re-renders using 2-texel snapping to keep traversal buttery-smooth
+  shadowTick = (shadowTick + 1) % 36;
   if (shadowMinCooldown > 0) shadowMinCooldown--;
-  const animStride = perfStats.fps < 35 ? 14 : 10;
+  const animStride = perfStats.fps < 40 ? 18 : 12;
   if (settings.shadows && !chunkBusy) {
-    const texelStep = 40 / 768;
+    const texelStep = (40 / 768) * 2;
     const shX = freeCam.enabled ? freeCam.x : rx;
     const shY = freeCam.enabled ? Math.min(ry, Math.max(0, freeCam.y - 6)) : ry;
     const shZ = freeCam.enabled ? freeCam.z : rz;
@@ -3049,7 +3271,7 @@ renderer.setAnimationLoop(() => {
     if ((moved && shadowMinCooldown <= 0) || timed) {
       lastShadowSnapX = sxSnap;
       lastShadowSnapZ = szSnap;
-      shadowMinCooldown = freeCam.enabled ? 3 : 4;
+      shadowMinCooldown = freeCam.enabled ? 4 : 6;
       sun.target.position.set(sxSnap, sySnap, szSnap);
       sun.position.set(sxSnap + sunOffset.x, sySnap + sunOffset.y, szSnap + sunOffset.z);
       renderer.shadowMap.needsUpdate = true;
@@ -3117,6 +3339,7 @@ Object.assign(window, {
         shadersPrewarmed,
         shadersPrewarming,
         enemyReady: enemySystem.isReady?.(),
+        enemyStats: enemySystem.getDiag?.(),
         grassReady: grassSystem.isReady?.(),
       };
     },
@@ -3128,6 +3351,13 @@ Object.assign(window, {
     freeCam,
     camState,
     samuraiMap,
+    enemySystem,
+    boardNearestBoat: () => {
+      const b = findNearestBoat(player.x, player.z, 12.0) || (samuraiMap.boats || [])[0];
+      return b ? boardBoat(b) : false;
+    },
+    exitBoat: () => disembarkBoat(),
+    get activeBoat() { return activeBoat; },
     async exportMapGlb(download = true) {
       if (activeMapId !== 'samurai') throw new Error('Switch to Samurai map before exporting');
       samuraiMap.loadAllChunks();
