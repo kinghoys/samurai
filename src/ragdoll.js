@@ -105,6 +105,18 @@ export function createRagdollSystem(scene, initialColliders = []) {
         body.position.set((c.minX + c.maxX) * 0.5, (c.minY + c.maxY) * 0.5, (c.minZ + c.maxZ) * 0.5);
         world.addBody(body);
         worldBodies.push(body);
+      } else if (c.type === 'cylinder') {
+        const hy = Math.max(0.1, (c.maxY - c.minY) * 0.5);
+        const body = new CANNON.Body({
+          mass: 0,
+          material: worldMat,
+          collisionFilterGroup: WORLD_GROUP,
+          collisionFilterMask: RAGDOLL_GROUP,
+        });
+        body.addShape(new CANNON.Cylinder(c.radius, c.radius, hy * 2, 8));
+        body.position.set(c.cx, (c.minY + c.maxY) * 0.5, c.cz);
+        world.addBody(body);
+        worldBodies.push(body);
       } else if (c.type === 'ramp') {
         const span = c.axis === 'x' ? c.maxX - c.minX : c.maxZ - c.minZ;
         const rise = c.yEnd - c.yStart;
@@ -127,6 +139,20 @@ export function createRagdollSystem(scene, initialColliders = []) {
         } else {
           body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), angle);
         }
+        world.addBody(body);
+        worldBodies.push(body);
+      } else if (c.type === 'trimesh') {
+        const hx = Math.max(0.12, (c.maxX - c.minX) * 0.36);
+        const hy = Math.max(0.12, (c.maxY - c.minY) * 0.42);
+        const hz = Math.max(0.12, (c.maxZ - c.minZ) * 0.36);
+        const body = new CANNON.Body({
+          mass: 0,
+          material: worldMat,
+          collisionFilterGroup: WORLD_GROUP,
+          collisionFilterMask: RAGDOLL_GROUP,
+        });
+        body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
+        body.position.set((c.minX + c.maxX) * 0.5, c.minY + hy, (c.minZ + c.maxZ) * 0.5);
         world.addBody(body);
         worldBodies.push(body);
       }

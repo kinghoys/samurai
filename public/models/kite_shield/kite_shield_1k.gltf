@@ -1,0 +1,337 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2559,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1716,
+      "bufferView": 0,
+      "byteOffset": 5120
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 4119,
+      "bufferView": 0,
+      "byteOffset": 8552
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 738,
+      "max": [
+        0.2661374807357788,
+        0.6414821147918701,
+        0.07665831595659256
+      ],
+      "min": [
+        -0.2661374807357788,
+        -0.723582923412323,
+        -0.052249226719141006
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 738,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 738,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 538,
+      "max": [
+        0.9506468772888184,
+        1.4821038246154785,
+        0.21502169966697693
+      ],
+      "min": [
+        0.4073968827724457,
+        0.08802759647369385,
+        0.08671152591705322
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 538,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 538,
+      "bufferView": 2,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1322,
+      "max": [
+        0.9396229386329651,
+        1.3329598903656006,
+        0.1524500697851181
+      ],
+      "min": [
+        0.41842085123062134,
+        0.11214746534824371,
+        0.08473137021064758
+      ],
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1322,
+      "bufferView": 3,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1322,
+      "bufferView": 3,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 16792,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 16792,
+      "byteLength": 23616,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 40408,
+      "byteLength": 17216,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 57624,
+      "byteLength": 42304,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    },
+    {
+      "source": 4,
+      "sampler": 0
+    },
+    {
+      "source": 3,
+      "sampler": 0
+    },
+    {
+      "source": 5,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "kite_shield_body_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/kite_shield_body_nor_gl_1k.jpg"
+    },
+    {
+      "name": "kite_shield_body_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/kite_shield_body_diff_1k.jpg"
+    },
+    {
+      "name": "kite_shield_body_metal-kite_shield_body_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/kite_shield_body_arm_1k.jpg"
+    },
+    {
+      "name": "kite_shield_clamps_trim_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/kite_shield_clamps_trim_nor_gl_1k.jpg"
+    },
+    {
+      "name": "kite_shield_clamps_trim_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/kite_shield_clamps_trim_diff_1k.jpg"
+    },
+    {
+      "name": "kite_shield_clamps_trim_metal-kite_shield_clamps_trim_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/kite_shield_clamps_trim_arm_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "kite_shield.bin",
+      "byteLength": 99928
+    }
+  ],
+  "materials": [
+    {
+      "name": "kite_shield_body",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "kite_shield_clamps_and_trim",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 3
+        },
+        "metallicRoughnessTexture": {
+          "index": 5
+        }
+      },
+      "normalTexture": {
+        "index": 4
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Plane",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 3,
+            "NORMAL": 4,
+            "TEXCOORD_0": 5
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Plane.016",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 1
+        }
+      ]
+    },
+    {
+      "name": "Plane.020",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 9,
+            "NORMAL": 10,
+            "TEXCOORD_0": 11
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 2
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "kite_shield_body",
+      "mesh": 0
+    },
+    {
+      "name": "kite_shield_metal_trim",
+      "translation": [
+        -0.6790218949317932,
+        -0.8346058130264282,
+        -0.13259607553482056
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "kite_shield_clamps_and_bolts",
+      "translation": [
+        -0.6790218949317932,
+        -0.8346058130264282,
+        -0.13259607553482056
+      ],
+      "mesh": 2
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1,
+        2
+      ]
+    }
+  ],
+  "scene": 0
+}

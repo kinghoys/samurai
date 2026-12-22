@@ -1,0 +1,155 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 7593,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1890,
+      "max": [
+        0.4241108298301697,
+        1.0645594596862793,
+        0.34845367074012756
+      ],
+      "min": [
+        -0.4241107404232025,
+        -0.0004314967372920364,
+        -0.4173066020011902
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1890,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1890,
+      "bufferView": 1,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 15188,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 15188,
+      "byteLength": 60480,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "Armchair_01_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Armchair_01_nor_gl_1k.jpg"
+    },
+    {
+      "name": "Armchair_01_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Armchair_01_diff_1k.jpg"
+    },
+    {
+      "name": "Armchair_01_arm",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Armchair_01_arm_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "ArmChair_01.bin",
+      "byteLength": 75668
+    }
+  ],
+  "materials": [
+    {
+      "name": "Armchair_01",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cylinder.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 1,
+            "NORMAL": 2,
+            "TEXCOORD_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "ArmChair_01",
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0
+}

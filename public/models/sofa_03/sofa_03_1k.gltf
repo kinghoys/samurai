@@ -1,0 +1,237 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 7338,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1059,
+      "bufferView": 0,
+      "byteOffset": 14676
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1754,
+      "max": [
+        1.365588665008545,
+        1.1188924312591553,
+        0.46120065450668335
+      ],
+      "min": [
+        -1.365588665008545,
+        0.0006285564159043133,
+        -0.46388232707977295
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1754,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1754,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 581,
+      "max": [
+        1.1109504699707031,
+        1.0264620780944824,
+        0.2057821899652481
+      ],
+      "min": [
+        -1.1109505891799927,
+        0.5006594657897949,
+        -0.3475067615509033
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 581,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 581,
+      "bufferView": 2,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 16796,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 16796,
+      "byteLength": 56128,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 72924,
+      "byteLength": 18592,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    },
+    {
+      "source": 3,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "sofa_03_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/sofa_03_nor_gl_1k.jpg"
+    },
+    {
+      "name": "sofa_03_diff.png",
+      "mimeType": "image/jpeg",
+      "uri": "textures/sofa_03_diff_1k.jpg"
+    },
+    {
+      "name": "sofa_03_rough.png",
+      "mimeType": "image/jpeg",
+      "uri": "textures/sofa_03_rough_1k.jpg"
+    },
+    {
+      "name": "sofa_03_diff.png-sofa_03_opacity",
+      "mimeType": "image/jpeg",
+      "uri": "textures/sofa_03_diff_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "sofa_03.bin",
+      "byteLength": 91516
+    }
+  ],
+  "materials": [
+    {
+      "name": "sofa_03",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "sofa_03_fringe",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 3
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Mesh.009",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 2,
+            "NORMAL": 3,
+            "TEXCOORD_0": 4
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        },
+        {
+          "attributes": {
+            "POSITION": 5,
+            "NORMAL": 6,
+            "TEXCOORD_0": 7
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 1
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "sofa_03",
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0
+}

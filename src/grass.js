@@ -49,6 +49,15 @@ export function createGrassSystem(scene) {
       // Section 6 West Onsen & Canyon Bridge ambush grass
       { type: 'tall', x: -75.5, z: -8.0, radius: 2.5 },
       { type: 'low', x: -80.5, z: 28.5, radius: 2.4 },
+      // Section 7 Moonlight Sky-Observatory & Sunken Archives ambush grass
+      { type: 'tall', x: -20.5, z: -100.5, radius: 2.55 },
+      { type: 'low', x: 23.5, z: -106.0, radius: 2.4 },
+      // Section 8 Imperial Palace Courtyard & South Garden ambush grass
+      { type: 'tall', x: 141.0, z: -31.5, radius: 2.55 },
+      { type: 'low', x: 152.5, z: 2.5, radius: 2.45 },
+      // Section 9 Southern Maple Sanctuary & Lagoon Bank ambush grass
+      { type: 'tall', x: -16.5, z: 85.0, radius: 2.55 },
+      { type: 'low', x: 5.5, z: 98.5, radius: 2.45 },
     ],
   };
   let activeMapId = 'greybox';
@@ -121,8 +130,26 @@ export function createGrassSystem(scene) {
     samurai: new THREE.Group(),
   };
   mapGroups.samurai.visible = false;
+  // Spatial culling buckets for Samurai grass (reduces distant grass GPU load by ~75%)
+  const samuraiGrassZones = [
+    { key: 'c', cx: 0, cz: 0, group: new THREE.Group() },
+    { key: 'nw', cx: -60, cz: -70, group: new THREE.Group() },
+    { key: 'ne', cx: 95, cz: -65, group: new THREE.Group() },
+    { key: 'sw', cx: -50, cz: 55, group: new THREE.Group() },
+    { key: 'se', cx: 90, cz: 55, group: new THREE.Group() },
+  ];
+  for (const zg of samuraiGrassZones) mapGroups.samurai.add(zg.group);
+  function getSamuraiZoneKey(x, z) {
+    if (Math.abs(x) < 28 && Math.abs(z) < 30) return 'c';
+    if (x < 0 && z < 0) return 'nw';
+    if (x >= 0 && z < 0) return 'ne';
+    if (x < 0 && z >= 0) return 'sw';
+    return 'se';
+  }
+  const grassZoneGroups = {};
+  for (const zg of samuraiGrassZones) grassZoneGroups[zg.key] = zg.group;
+
   for (const [mapId, list] of Object.entries(MAP_PATCHES)) {
-    const groundGroup = new THREE.Group();
     for (const patch of list) {
       const pad = new THREE.Mesh(groundPadGeom, groundPadMat);
       const scale = patch.radius * (patch.type === 'tall' ? 2.28 : 2.18);
@@ -132,9 +159,12 @@ export function createGrassSystem(scene) {
       pad.receiveShadow = true;
       pad.matrixAutoUpdate = false;
       pad.updateMatrix();
-      groundGroup.add(pad);
+      if (mapId === 'samurai') {
+        grassZoneGroups[getSamuraiZoneKey(patch.x, patch.z)].add(pad);
+      } else {
+        mapGroups[mapId].add(pad);
+      }
     }
-    mapGroups[mapId].add(groundGroup);
     grassRoot.add(mapGroups[mapId]);
   }
 
@@ -264,22 +294,15 @@ export function createGrassSystem(scene) {
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
 
-    for (const [mapId, list] of Object.entries(MAP_PATCHES)) {
-      const targetGroup = mapGroups[mapId];
-      // Group placements by variant index so each distinct clump geometry gets its own crisp InstancedMesh
+    const buildInst = (targetGroup, list) => {
       const perVariant = clumpVariants.map(() => []);
-      for (const patch of list.filter(patchFilter)) {
-        placementsBuilder(patch, perVariant);
-      }
-
+      for (const patch of list) placementsBuilder(patch, perVariant);
       for (let vi = 0; vi < clumpVariants.length; vi++) {
         const placements = perVariant[vi];
         if (!placements.length) continue;
-
         const inst = new THREE.InstancedMesh(clumpVariants[vi].geometry, mat, placements.length);
         inst.castShadow = castShadow;
         inst.receiveShadow = true;
-
         for (let i = 0; i < placements.length; i++) {
           const p = placements[i];
           dummy.position.set(p.x, p.y, p.z);
@@ -287,11 +310,9 @@ export function createGrassSystem(scene) {
           dummy.scale.set(p.sx, p.sy, p.sz);
           dummy.updateMatrix();
           inst.setMatrixAt(i, dummy.matrix);
-
           col.setHex(p.tint);
           inst.setColorAt(i, col);
         }
-
         inst.instanceMatrix.needsUpdate = true;
         if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
         inst.matrixAutoUpdate = false;
@@ -299,12 +320,26 @@ export function createGrassSystem(scene) {
         targetGroup.add(inst);
         meshes.push(inst);
       }
+    };
+
+    for (const [mapId, list] of Object.entries(MAP_PATCHES)) {
+      const filtered = list.filter(patchFilter);
+      if (mapId === 'samurai') {
+        for (const zg of samuraiGrassZones) {
+          const zList = filtered.filter((p) => getSamuraiZoneKey(p.x, p.z) === zg.key);
+          if (zList.length) buildInst(zg.group, zList);
+        }
+      } else {
+        buildInst(mapGroups[mapId], filtered);
+      }
     }
 
     return meshes;
   }
 
   const foliageMeshes = [];
+  const grassTextures = [];
+  let grassReady = false;
 
   async function loadRealisticGrass() {
     const loader = new GLTFLoader();
@@ -325,6 +360,16 @@ export function createGrassSystem(scene) {
       loader.loadAsync('/models/grass_bermuda_01/grass_bermuda_01.gltf'),
       texLoader.loadAsync('/models/grass_bermuda_01/textures/grass_bermuda_01_alpha_1k.png'),
     ]);
+    grassTextures.push(alphaTall, alphaLow, alphaBermuda, groundPadTex);
+    for (const g of [gltfTall, gltfLow, gltfBermuda]) {
+      g.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of ms) {
+          if (m?.map && !grassTextures.includes(m.map)) grassTextures.push(m.map);
+        }
+      });
+    }
 
     // 1. TALL GRASS PATCHES (grass_medium_01: tall seed-plume tufts + lush mid/small clumps)
     const rawTall = extractClumpGeometries(gltfTall);
@@ -344,7 +389,7 @@ export function createGrassSystem(scene) {
       tallMat,
       (p) => p.type === 'tall',
       (patch, perVariant) => {
-        const count = 50;
+        const count = 32;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = Math.pow(Math.random(), 0.56);
@@ -442,7 +487,7 @@ export function createGrassSystem(scene) {
       lowMat,
       (p) => p.type === 'low',
       (patch, perVariant) => {
-        const count = 40;
+        const count = 24;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = Math.pow(Math.random(), 0.58);
@@ -492,7 +537,7 @@ export function createGrassSystem(scene) {
       bermudaMat,
       () => true,
       (patch, perVariant) => {
-        const count = patch.type === 'tall' ? 34 : 32;
+        const count = patch.type === 'tall' ? 20 : 18;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = 0.2 + Math.pow(Math.random(), 0.72) * 0.80;
@@ -523,11 +568,14 @@ export function createGrassSystem(scene) {
       false
     );
     foliageMeshes.push(...bermudaMeshes);
+    grassReady = true;
   }
 
-  loadRealisticGrass().catch((err) => {
-    console.error('Failed to load realistic grass models:', err);
-  });
+  loadRealisticGrass()
+    .catch((err) => {
+      console.error('Failed to load realistic grass models:', err);
+      grassReady = true;
+    });
 
   function getCoverAt(x, y, z) {
     if (!enabled || y > 0.45) return null;
@@ -546,6 +594,14 @@ export function createGrassSystem(scene) {
     if (!enabled) return;
     uniforms.uTime.value += dt;
     uniforms.uPlayerPos.value.set(playerX, playerY, playerZ);
+    if (activeMapId === 'samurai') {
+      for (let i = 0; i < samuraiGrassZones.length; i++) {
+        const zg = samuraiGrassZones[i];
+        const dx = playerX - zg.cx;
+        const dz = playerZ - zg.cz;
+        zg.group.visible = dx * dx + dz * dz <= 68 * 68;
+      }
+    }
   }
 
   function setEnabled(v) {
@@ -560,6 +616,18 @@ export function createGrassSystem(scene) {
     }
   }
 
+  function setPrewarmVisible(active) {
+    for (const zg of samuraiGrassZones) {
+      if (active) {
+        zg._pwVis = zg.group.visible;
+        zg.group.visible = true;
+      } else if (zg._pwVis !== undefined) {
+        zg.group.visible = zg._pwVis;
+        delete zg._pwVis;
+      }
+    }
+  }
+
   return {
     get patches() {
       return MAP_PATCHES[activeMapId] || [];
@@ -569,5 +637,8 @@ export function createGrassSystem(scene) {
     update,
     setEnabled,
     setActiveMap,
+    setPrewarmVisible,
+    isReady: () => grassReady,
+    getTextures: () => grassTextures,
   };
 }

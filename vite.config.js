@@ -26,10 +26,11 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-three': ['three'],
-          'vendor-physics': ['cannon-es'],
-          'vendor-net': ['peerjs'],
+        manualChunks(id) {
+          if (id.includes('node_modules/three/examples')) return 'vendor-three-addons';
+          if (id.includes('node_modules/three')) return 'vendor-three';
+          if (id.includes('node_modules/cannon-es')) return 'vendor-physics';
+          if (id.includes('node_modules/peerjs')) return 'vendor-net';
         },
       },
     },

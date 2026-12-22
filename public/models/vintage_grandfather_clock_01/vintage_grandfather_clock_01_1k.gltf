@@ -1,0 +1,372 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 8169,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 18,
+      "bufferView": 0,
+      "byteOffset": 16340
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 87,
+      "bufferView": 0,
+      "byteOffset": 16376
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 111,
+      "bufferView": 0,
+      "byteOffset": 16552
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 3874,
+      "max": [
+        0.31281235814094543,
+        2.1905269622802734,
+        0.23840990662574768
+      ],
+      "min": [
+        -0.31281235814094543,
+        -0.00006496906280517578,
+        -0.18820664286613464
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 3874,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 3874,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 8,
+      "max": [
+        0.1870325803756714,
+        2.0358996391296387,
+        0.14483042061328888
+      ],
+      "min": [
+        -0.1870330274105072,
+        1.5593708753585815,
+        0.1448303759098053
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 8,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 8,
+      "bufferView": 2,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 53,
+      "max": [
+        -0.00005965342643321492,
+        0.06095007061958313,
+        -0.0062864976935088634
+      ],
+      "min": [
+        -0.06610686331987381,
+        0.0005675911088474095,
+        -0.006878576707094908
+      ],
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 53,
+      "bufferView": 3,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 53,
+      "bufferView": 3,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 39,
+      "max": [
+        0.00617456017062068,
+        0.007465186528861523,
+        -0.007476485334336758
+      ],
+      "min": [
+        -0.10702186822891235,
+        -0.11582314223051071,
+        -0.007476496510207653
+      ],
+      "bufferView": 4,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 39,
+      "bufferView": 4,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 39,
+      "bufferView": 4,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 16776,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 16776,
+      "byteLength": 123968,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 140744,
+      "byteLength": 256,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 141000,
+      "byteLength": 1696,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 142696,
+      "byteLength": 1248,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    },
+    {
+      "source": 3,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "vintage_grandfather_clock_01_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/vintage_grandfather_clock_01_nor_gl_1k.jpg"
+    },
+    {
+      "name": "vintage_grandfather_clock_01_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/vintage_grandfather_clock_01_diff_1k.jpg"
+    },
+    {
+      "name": "vintage_grandfather_clock_01_metal-vintage_grandfather_clock_01_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/vintage_grandfather_clock_01_arm_1k.jpg"
+    },
+    {
+      "name": "vintage_grandfather_clock_01_diff-vintage_grandfather_clock_01_alpha",
+      "mimeType": "image/jpeg",
+      "uri": "textures/vintage_grandfather_clock_01_diff_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "vintage_grandfather_clock_01.bin",
+      "byteLength": 143944
+    }
+  ],
+  "materials": [
+    {
+      "name": "vintage_grandfather_clock_01",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "vintage_grandfather_clock_01_glass",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 3
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cylinder.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 4,
+            "NORMAL": 5,
+            "TEXCOORD_0": 6
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        },
+        {
+          "attributes": {
+            "POSITION": 7,
+            "NORMAL": 8,
+            "TEXCOORD_0": 9
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 1
+        }
+      ]
+    },
+    {
+      "name": "Cylinder.008",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 10,
+            "NORMAL": 11,
+            "TEXCOORD_0": 12
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 2
+        }
+      ]
+    },
+    {
+      "name": "Cylinder.007",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 13,
+            "NORMAL": 14,
+            "TEXCOORD_0": 15
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 3
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "vintage_grandfather_clock_01_Body",
+      "mesh": 0
+    },
+    {
+      "name": "vintage_grandfather_clock_01_HourHand",
+      "translation": [
+        0,
+        1.7319388389587402,
+        0.1255318969488144
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "vintage_grandfather_clock_01_MinuteHand",
+      "translation": [
+        0,
+        1.7319388389587402,
+        0.1255318969488144
+      ],
+      "mesh": 2
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1,
+        2
+      ]
+    }
+  ],
+  "scene": 0
+}

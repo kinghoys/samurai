@@ -357,6 +357,42 @@ export function createCharacter() {
       swing.combo = 6;
       swing.duration = 0.24 / currentSwingSpeedMult;
       slashMat.color.setHex(currentTrailColor);
+    } else if (swimming) {
+      const moving = horizSpeed > 0.35;
+      runPhase += dt * (moving ? 8.8 : 3.2);
+      const sw = Math.sin(runPhase);
+      const cw = Math.cos(runPhase);
+      if (moving) {
+        pelvisY = 0.88 + cw * 0.04;
+        pelvisPitch = 0.88;
+        torsoPitch = -0.15;
+        torsoYaw = sw * 0.22;
+        headPitch = -0.68;
+        lHipX = 0.22 + sw * 0.42;
+        rHipX = 0.22 - sw * 0.42;
+        lKneeX = 0.38 + Math.max(0, -sw) * 0.45;
+        rKneeX = 0.38 + Math.max(0, sw) * 0.45;
+        lShoX = -1.65 - sw * 0.95;
+        lShoZ = 0.34;
+        lElbX = -0.55;
+        rShoX = -1.65 + sw * 0.95;
+        rShoZ = -0.34;
+        rElbX = -0.55;
+      } else {
+        pelvisY = 0.86 + sw * 0.05;
+        torsoPitch = 0.14;
+        headPitch = -0.12;
+        lHipX = -0.25 + sw * 0.32;
+        rHipX = -0.25 - sw * 0.32;
+        lKneeX = 0.55;
+        rKneeX = 0.55;
+        lShoX = -0.55 + cw * 0.35;
+        lShoZ = 0.52 + sw * 0.28;
+        lElbX = -0.65;
+        rShoX = -0.55 - cw * 0.35;
+        rShoZ = -0.52 - sw * 0.28;
+        rElbX = -0.65;
+      }
     } else if (!grounded) {
       swing.combo = 4;
       swing.duration = 0.30 / currentSwingSpeedMult;
@@ -428,6 +464,8 @@ export function createCharacter() {
       yaw,
       maxRunSpeed,
       bowDraw,
+      swimming = false,
+      inWater = false,
       guarding = false,
       parryActive = false,
     } = state;
@@ -723,6 +761,42 @@ export function createCharacter() {
       lKneeX = 0.96;
       rHipX = 0.54;
       rKneeX = 0.52;
+    } else if (swimming) {
+      const moving = horizSpeed > 0.35;
+      runPhase += dt * (moving ? 8.8 : 3.2);
+      const sw = Math.sin(runPhase);
+      const cw = Math.cos(runPhase);
+      if (moving) {
+        pelvisY = 0.88 + cw * 0.04;
+        pelvisPitch = 0.88;
+        torsoPitch = -0.15;
+        torsoYaw = sw * 0.22;
+        headPitch = -0.68;
+        lHipX = 0.22 + sw * 0.42;
+        rHipX = 0.22 - sw * 0.42;
+        lKneeX = 0.38 + Math.max(0, -sw) * 0.45;
+        rKneeX = 0.38 + Math.max(0, sw) * 0.45;
+        lShoX = -1.65 - sw * 0.95;
+        lShoZ = 0.34;
+        lElbX = -0.55;
+        rShoX = -1.65 + sw * 0.95;
+        rShoZ = -0.34;
+        rElbX = -0.55;
+      } else {
+        pelvisY = 0.86 + sw * 0.05;
+        torsoPitch = 0.14;
+        headPitch = -0.12;
+        lHipX = -0.25 + sw * 0.32;
+        rHipX = -0.25 - sw * 0.32;
+        lKneeX = 0.55;
+        rKneeX = 0.55;
+        lShoX = -0.55 + cw * 0.35;
+        lShoZ = 0.52 + sw * 0.28;
+        lElbX = -0.65;
+        rShoX = -0.55 - cw * 0.35;
+        rShoZ = -0.52 - sw * 0.28;
+        rElbX = -0.65;
+      }
     } else if (!grounded) {
       const rising = velY > 0;
       const airBlend = THREE.MathUtils.clamp(velY / 14, -1, 1);

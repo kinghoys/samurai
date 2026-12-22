@@ -1,0 +1,376 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 7773,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 30,
+      "bufferView": 0,
+      "byteOffset": 15548
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 270,
+      "bufferView": 0,
+      "byteOffset": 15608
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 2632,
+      "max": [
+        0.4282068610191345,
+        0.017969727516174316,
+        0.4188120663166046
+      ],
+      "min": [
+        -0.4159274101257324,
+        -1.2611048221588135,
+        -0.4187144637107849
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 2632,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 2632,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 2632,
+      "bufferView": 1,
+      "byteOffset": 32
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 20,
+      "max": [
+        0.3263380229473114,
+        -0.771004319190979,
+        0.374904066324234
+      ],
+      "min": [
+        -0.3811676502227783,
+        -1.139709234237671,
+        -0.3689880967140198
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 20,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 20,
+      "bufferView": 2,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 20,
+      "bufferView": 2,
+      "byteOffset": 32
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 59,
+      "max": [
+        0.06969759613275528,
+        -0.673557698726654,
+        0.0675128772854805
+      ],
+      "min": [
+        -0.06818835437297821,
+        -0.830290675163269,
+        -0.07037296146154404
+      ],
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 59,
+      "bufferView": 3,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 59,
+      "bufferView": 3,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 59,
+      "bufferView": 3,
+      "byteOffset": 32
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 16148,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 16148,
+      "byteLength": 105280,
+      "byteStride": 40,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 121428,
+      "byteLength": 800,
+      "byteStride": 40,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 122228,
+      "byteLength": 2360,
+      "byteStride": 40,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    },
+    {
+      "source": 5,
+      "sampler": 0
+    },
+    {
+      "source": 4,
+      "sampler": 0
+    },
+    {
+      "source": 6,
+      "sampler": 0
+    },
+    {
+      "source": 3,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "lantern_chandelier_01_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/lantern_chandelier_01_nor_gl_1k.jpg"
+    },
+    {
+      "name": "lantern_chandelier_01_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/lantern_chandelier_01_diff_1k.jpg"
+    },
+    {
+      "name": "lantern_chandelier_01_metal-lantern_chandelier_01_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/lantern_chandelier_01_arm_1k.jpg"
+    },
+    {
+      "name": "lantern_chandelier_glass_01_alpha",
+      "mimeType": "image/jpeg",
+      "uri": "textures/lantern_chandelier_01_glass_alpha_1k.jpg"
+    },
+    {
+      "name": "lantern_chandelier_glass_01_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/lantern_chandelier_01_glass_nor_gl_1k.jpg"
+    },
+    {
+      "name": "lantern_chandelier_glass_01_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/lantern_chandelier_01_glass_diff_1k.jpg"
+    },
+    {
+      "name": "lantern_chandelier_glass_01_metal-lantern_chandelier_glass_01_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/lantern_chandelier_01_glass_arm_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "lantern_chandelier_01.bin",
+      "byteLength": 124588
+    }
+  ],
+  "materials": [
+    {
+      "name": "lantern_chandelier_01",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "lantern_chandelier_01_glass",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 3
+        },
+        "metallicRoughnessTexture": {
+          "index": 5
+        }
+      },
+      "normalTexture": {
+        "index": 4
+      },
+      "extensions": {
+        "KHR_materials_transmission": {
+          "transmissionFactor": 1,
+          "transmissionTexture": {
+            "index": 6
+          }
+        }
+      }
+    },
+    {
+      "name": "lantern_chandelier_01_lamp",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.8000000715255737,
+          0.7333472371101379,
+          0.5533292889595032,
+          1
+        ],
+        "roughnessFactor": 0.1664227843284607,
+        "metallicFactor": 0
+      },
+      "emissiveFactor": [
+        1,
+        0.7282659411430359,
+        0.4313444495201111
+      ]
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Plane.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 3,
+            "NORMAL": 4,
+            "TEXCOORD_0": 5,
+            "TEXCOORD_1": 6
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        },
+        {
+          "attributes": {
+            "POSITION": 7,
+            "NORMAL": 8,
+            "TEXCOORD_0": 9,
+            "TEXCOORD_1": 10
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 1
+        },
+        {
+          "attributes": {
+            "POSITION": 11,
+            "NORMAL": 12,
+            "TEXCOORD_0": 13,
+            "TEXCOORD_1": 14
+          },
+          "mode": 4,
+          "material": 2,
+          "indices": 2
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "lantern_chandelier_01",
+      "scale": [
+        0.686111569404602,
+        0.686111569404602,
+        0.686111569404602
+      ],
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "KHR_materials_transmission"
+  ]
+}

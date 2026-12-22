@@ -1,4 +1,84 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { trimeshContainsPoint } from './meshCollider.js';
+
+const ENEMY_MODELS = {
+  samurai: { url: '/models/character/samurai_warrior_anim.glb', targetHeight: 1.90, rotY: 0 },
+  archer: { url: '/models/character/samurai_archer_anim.glb', targetHeight: 1.88, rotY: 0 },
+  monk: { url: '/models/character/undead_monk_anim.glb', targetHeight: 1.88, rotY: 0 },
+  suturwraith: { url: '/models/character/suturwraith_anim.glb', targetHeight: 2.18, rotY: 0 },
+  fallen: { url: '/models/character/fallen_warrior_anim.glb', targetHeight: 2.02, rotY: 0 },
+};
+
+const enemyLoader = new GLTFLoader();
+const enemyDraco = new DRACOLoader();
+enemyDraco.setDecoderPath('/draco/');
+enemyLoader.setDRACOLoader(enemyDraco);
+const cachedEnemyAssets = new Map();
+
+const ENEMY_TEX_KEYS = [
+  'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap',
+  'alphaMap', 'bumpMap', 'specularIntensityMap', 'specularColorMap',
+  'clearcoatMap', 'clearcoatRoughnessMap',
+];
+const enemyAssetTextures = [];
+const seenEnemyTex = new Set();
+let enemyModelsSettled = 0;
+const ENEMY_MODEL_COUNT = Object.keys(ENEMY_MODELS).length;
+
+function loadEnemyModelAsset(modelType) {
+  const cfg = ENEMY_MODELS[modelType] || ENEMY_MODELS.samurai;
+  if (cachedEnemyAssets.has(cfg.url)) return cachedEnemyAssets.get(cfg.url);
+  const p = new Promise((resolve) => {
+    enemyLoader.load(
+      cfg.url,
+      (gltf) => {
+        let hasSkin = false;
+        gltf.scene.updateMatrixWorld(true);
+        gltf.scene.traverse((ch) => {
+          if (ch.isSkinnedMesh) hasSkin = true;
+          if (!ch.isMesh) return;
+          ch.castShadow = true;
+          ch.receiveShadow = true;
+          const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+          for (const m of mats) {
+            if (!m) continue;
+            if (typeof m.ior === 'number' && m.ior > 1.6) m.ior = 1.45;
+            if (m.metalness > 0.28 && !/blade|visor|armor|metal|gold|steel|weapon|sword/i.test(m.name || '')) {
+              m.metalness = 0.10;
+            }
+            for (const tk of ENEMY_TEX_KEYS) {
+              const t = m[tk];
+              if (t && t.isTexture && !seenEnemyTex.has(t)) {
+                seenEnemyTex.add(t);
+                enemyAssetTextures.push(t);
+              }
+            }
+          }
+        });
+        const rawBox = new THREE.Box3().setFromObject(gltf.scene);
+        const rawH = Math.max(0.1, rawBox.max.y - rawBox.min.y);
+        const rawCx = (rawBox.min.x + rawBox.max.x) * 0.5;
+        const rawCz = (rawBox.min.z + rawBox.max.z) * 0.5;
+        enemyModelsSettled++;
+        resolve({ scene: gltf.scene, animations: gltf.animations || [], hasSkin, rawH, rawMinY: rawBox.min.y, rawCx, rawCz, cfg });
+      },
+      undefined,
+      () => {
+        enemyModelsSettled++;
+        resolve(null);
+      }
+    );
+  });
+  cachedEnemyAssets.set(cfg.url, p);
+  return p;
+}
+
+for (const key of Object.keys(ENEMY_MODELS)) {
+  loadEnemyModelAsset(key);
+}
 
 /**
  * Reactive Samurai & Greybox Sentinel Combat Bots:
@@ -18,24 +98,37 @@ export function createEnemySystem(scene, colliders) {
       { id: 'gb-5', name: 'Shadow Captain', style: 'hybrid', x: -4.2, y: 0.0, z: -14.2, patrolAxis: 'x', patrolSpan: 2.6 },
     ],
     samurai: [
-      { id: 'sam-1', name: 'War-Camp Ronin', style: 'sword', x: 2.5, y: 0.0, z: 45.0, patrolAxis: 'x', patrolSpan: 3.0 },
-      { id: 'sam-2', name: 'Briar Archer', style: 'bow', x: -12.5, y: 0.0, z: 50.0, patrolAxis: 'z', patrolSpan: 2.4 },
-      { id: 'sam-3', name: 'Pier Archer', style: 'bow', x: 49.8, y: 0.44, z: 17.5, patrolAxis: 'z', patrolSpan: 1.6 },
-      { id: 'sam-4', name: 'Grotto Ronin', style: 'sword', x: 49.5, y: 0.0, z: -2.5, patrolAxis: 'z', patrolSpan: 2.4 },
-      { id: 'sam-5', name: 'Dojo Archer', style: 'bow', x: -39.5, y: 0.0, z: 8.5, patrolAxis: 'z', patrolSpan: 3.0 },
-      { id: 'sam-6', name: 'Dojo Master', style: 'hybrid', x: -50.5, y: 0.46, z: 13.0, patrolAxis: 'z', patrolSpan: 2.4 },
-      { id: 'sam-7', name: 'Gate Ronin', style: 'sword', x: 0.0, y: 0.0, z: -48.5, patrolAxis: 'x', patrolSpan: 1.4 },
-      { id: 'sam-8', name: 'Shogun Captain', style: 'hybrid', x: 3.5, y: 0.0, z: -61.0, patrolAxis: 'x', patrolSpan: 3.8 },
-      { id: 'sam-9', name: 'Harbor Ronin', style: 'sword', x: 66.0, y: 0.48, z: 28.0, patrolAxis: 'z', patrolSpan: 3.0 },
-      { id: 'sam-10', name: 'Corsair Captain', style: 'hybrid', x: 89.0, y: 1.15, z: 27.5, patrolAxis: 'z', patrolSpan: 3.2 },
-      { id: 'sam-11', name: 'Onsen Archer', style: 'bow', x: -97.5, y: 0.06, z: 23.0, patrolAxis: 'x', patrolSpan: 2.8 },
-      { id: 'sam-12', name: 'Westgate Master', style: 'hybrid', x: -78.5, y: 0.06, z: 6.5, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-1', name: 'War-Camp Samurai', style: 'sword', modelType: 'samurai', x: 2.5, y: 0.0, z: 45.0, patrolAxis: 'x', patrolSpan: 3.0 },
+      { id: 'sam-2', name: 'Briar Archer', style: 'bow', modelType: 'archer', x: -12.5, y: 0.0, z: 50.0, patrolAxis: 'z', patrolSpan: 2.4 },
+      { id: 'sam-3', name: 'Pier Archer', style: 'bow', modelType: 'archer', x: 49.8, y: 0.44, z: 17.5, patrolAxis: 'z', patrolSpan: 1.6 },
+      { id: 'sam-4', name: 'Grotto Samurai', style: 'sword', modelType: 'samurai', x: 49.5, y: 0.0, z: -2.5, patrolAxis: 'z', patrolSpan: 2.4 },
+      { id: 'sam-5', name: 'Dojo Archer', style: 'bow', modelType: 'archer', x: -39.5, y: 0.0, z: 8.5, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'sam-6', name: 'Dojo Undead Monk', style: 'hybrid', modelType: 'monk', x: -50.5, y: 0.46, z: 13.0, patrolAxis: 'z', patrolSpan: 2.4 },
+      { id: 'sam-7', name: 'Gate Fallen Warrior', style: 'sword', modelType: 'fallen', x: 0.0, y: 0.0, z: -48.5, patrolAxis: 'x', patrolSpan: 1.4 },
+      { id: 'sam-8', name: 'Fortress Suturwraith', style: 'hybrid', modelType: 'suturwraith', x: 3.5, y: 0.0, z: -61.0, patrolAxis: 'x', patrolSpan: 3.8 },
+      { id: 'sam-9', name: 'Harbor Samurai', style: 'sword', modelType: 'samurai', x: 66.0, y: 0.48, z: 28.0, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'sam-10', name: 'Corsair Fallen Warrior', style: 'hybrid', modelType: 'fallen', x: 89.0, y: 1.15, z: 27.5, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-11', name: 'Onsen Archer', style: 'bow', modelType: 'archer', x: -97.5, y: 0.06, z: 23.0, patrolAxis: 'x', patrolSpan: 2.8 },
+      { id: 'sam-12', name: 'Westgate Samurai', style: 'hybrid', modelType: 'samurai', x: -78.5, y: 0.06, z: 6.5, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-13', name: 'Observatory Sniper', style: 'bow', modelType: 'archer', x: 0.0, y: 3.25, z: -120.5, patrolAxis: 'x', patrolSpan: 2.6 },
+      { id: 'sam-14', name: 'Archive Undead Monk', style: 'hybrid', modelType: 'monk', x: -34.0, y: 0.06, z: -95.0, patrolAxis: 'x', patrolSpan: 3.4 },
+      { id: 'sam-15', name: 'Imperial Gate Samurai', style: 'sword', modelType: 'samurai', x: 138.0, y: 0.14, z: -19.0, patrolAxis: 'z', patrolSpan: 3.5 },
+      { id: 'sam-16', name: 'Shogunate Suturwraith', style: 'hybrid', modelType: 'suturwraith', x: 171.0, y: 0.34, z: -19.0, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-17', name: 'Maple Samurai', style: 'sword', modelType: 'samurai', x: -29.0, y: 0.0, z: 82.0, patrolAxis: 'x', patrolSpan: 3.6 },
+      { id: 'sam-18', name: 'Port Fallen Captain', style: 'hybrid', modelType: 'fallen', x: 56.5, y: 0.35, z: 103.5, patrolAxis: 'z', patrolSpan: 3.4 },
+      { id: 'sam-19', name: 'SE Dock Fallen Captain', style: 'hybrid', modelType: 'fallen', x: 152.0, y: 0.44, z: 58.0, patrolAxis: 'x', patrolSpan: 3.4 },
+      { id: 'sam-20', name: 'Cliff Suturwraith', style: 'hybrid', modelType: 'suturwraith', x: 235.5, y: 3.6, z: 86.0, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-21', name: 'West Woodland Monk', style: 'sword', modelType: 'monk', x: -131.0, y: 0.0, z: 86.0, patrolAxis: 'z', patrolSpan: 3.2 },
+      { id: 'sam-22', name: 'West Meadow Archer', style: 'bow', modelType: 'archer', x: -119.0, y: 0.0, z: 96.0, patrolAxis: 'x', patrolSpan: 2.8 },
+      { id: 'sam-23', name: 'Highland Suturwraith', style: 'hybrid', modelType: 'suturwraith', x: -126.0, y: 0.35, z: -104.0, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'sam-24', name: 'Overgrown Shrine Archer', style: 'bow', modelType: 'archer', x: -90.0, y: 0.0, z: -78.0, patrolAxis: 'x', patrolSpan: 2.8 },
+      { id: 'sam-25', name: 'North-East Ridge Samurai', style: 'sword', modelType: 'samurai', x: 80.0, y: 0.0, z: -104.0, patrolAxis: 'x', patrolSpan: 3.2 },
     ],
   };
 
   const MAP_BOUNDS = {
     greybox: { minX: -28, maxX: 28, minZ: -28, maxZ: 28 },
-    samurai: { minX: -110, maxX: 106, minZ: -82, maxZ: 68 },
+    samurai: { minX: -172, maxX: 264, minZ: -162, maxZ: 132 },
   };
   let activeMapId = 'samurai';
 
@@ -157,8 +250,106 @@ export function createEnemySystem(scene, colliders) {
     splatRing.visible = false;
     group.add(splatRing);
 
+    const resolvedModelType = s.modelType || (s.style === 'bow' ? 'archer' : s.style === 'hybrid' ? 'fallen' : 'samurai');
+    const modelWrap = new THREE.Group();
+    group.add(modelWrap);
+
+    const placeholderParts = [torso, head, shL, shR, legL, legR, rArmPivot, lArmPivot];
+    const handle = {
+      group,
+      torso,
+      legL,
+      legR,
+      rArmPivot,
+      lArmPivot,
+      swordGroup,
+      bowGroup,
+      bowArrow,
+      katanaBladeMat,
+      eCoreMat,
+      splatRing,
+      modelVisual: modelWrap,
+      hasGlbVisual: false,
+      mixer: null,
+      actions: {},
+      activeAnim: '',
+      deathTimer: 0,
+    };
+
+    loadEnemyModelAsset(resolvedModelType).then((asset) => {
+      if (!asset || !group.parent) return;
+      const obj = asset.hasSkin ? cloneSkinned(asset.scene) : asset.scene.clone(true);
+      const scale = asset.cfg.targetHeight / asset.rawH;
+      obj.scale.setScalar(scale);
+      obj.rotation.y = asset.cfg.rotY || 0;
+      const rotY = obj.rotation.y;
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+      const cx = (asset.rawCx * cosR + asset.rawCz * sinR) * scale;
+      const cz = (-asset.rawCx * sinR + asset.rawCz * cosR) * scale;
+      obj.position.set(-cx, -asset.rawMinY * scale, -cz);
+      obj.updateMatrixWorld(true);
+      modelWrap.add(obj);
+      handle.hasGlbVisual = true;
+      for (const p of placeholderParts) p.visible = false;
+
+      // Setup skeletal AnimationMixer & actions (Idle, Walk, Run, Slash/Draw/Aim/Release, Hit, Death)
+      if (asset.animations && asset.animations.length > 0) {
+        const mixer = new THREE.AnimationMixer(obj);
+        const actions = {};
+        for (const clip of asset.animations) {
+          const act = mixer.clipAction(clip);
+          if (/death/i.test(clip.name)) {
+            act.setLoop(THREE.LoopOnce, 1);
+            act.clampWhenFinished = true;
+          } else if (/slash|kick|release|hit/i.test(clip.name)) {
+            act.setLoop(THREE.LoopOnce, 1);
+            act.clampWhenFinished = true;
+          }
+          actions[clip.name.toLowerCase()] = act;
+        }
+        handle.mixer = mixer;
+        handle.actions = actions;
+        const initAct = actions.idle || Object.values(actions)[0];
+        if (initAct) {
+          initAct.play();
+          handle.activeAnim = 'idle';
+          mixer.update(Math.random() * 0.8);
+        }
+      }
+
+      // Small hovering status crest above enemy crown (clean telegraph without floating sticks!)
+      visor.visible = true;
+      visor.position.set(0, asset.cfg.targetHeight + 0.16, 0.0);
+      visor.scale.set(0.46, 0.46, 0.46);
+    });
+
     enemyGroup.add(group);
-    return { group, torso, legL, legR, rArmPivot, lArmPivot, swordGroup, bowGroup, bowArrow, katanaBladeMat, eCoreMat, splatRing };
+    return handle;
+  }
+
+  function playEnemyAnim(e, stateName, speed = 1.0, fade = 0.14) {
+    if (!e.mixer || !e.actions) return;
+    const key = stateName.toLowerCase();
+    const next =
+      e.actions[key] ||
+      (key === 'slash' ? e.actions.kick : null) ||
+      (key === 'draw' ? e.actions.aim : null) ||
+      (key === 'run' ? e.actions.walk : null) ||
+      e.actions.idle;
+    if (!next) return;
+    if (e.activeAnim === key) {
+      next.timeScale = speed;
+      return;
+    }
+    const prev = e.actions[e.activeAnim];
+    e.activeAnim = key;
+    next.reset();
+    next.timeScale = speed;
+    next.play();
+    if (prev && prev !== next) {
+      prev.crossFadeTo(next, fade, true);
+    }
   }
 
   function rebuildEnemiesForMap(mapId) {
@@ -209,10 +400,26 @@ export function createEnemySystem(scene, colliders) {
       : colliders;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      if (c.type !== 'box') continue;
       if (c.maxY <= y + 0.38 || c.minY >= y + 1.55) continue;
-      if (x + radius > c.minX && x - radius < c.maxX && z + radius > c.minZ && z - radius < c.maxZ) {
-        return c;
+      if (c.type === 'box') {
+        if (x + radius > c.minX && x - radius < c.maxX && z + radius > c.minZ && z - radius < c.maxZ) {
+          return c;
+        }
+      } else if (c.type === 'cylinder') {
+        const dx = x - c.cx;
+        const dz = z - c.cz;
+        const sr = c.radius + radius;
+        if (dx * dx + dz * dz < sr * sr) return c;
+      } else if (c.type === 'trimesh') {
+        if (
+          x + radius > c.minX &&
+          x - radius < c.maxX &&
+          z + radius > c.minZ &&
+          z - radius < c.maxZ &&
+          trimeshContainsPoint(x, y + 0.92, z, radius, c)
+        ) {
+          return c;
+        }
       }
     }
     return null;
@@ -233,9 +440,18 @@ export function createEnemySystem(scene, colliders) {
       const pz = z0 + (z1 - z0) * t;
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
-        if (c.type !== 'box') continue;
-        if (px >= c.minX && px <= c.maxX && py >= c.minY && py <= c.maxY && pz >= c.minZ && pz <= c.maxZ) {
-          return false;
+        if (c.type === 'box') {
+          if (px >= c.minX && px <= c.maxX && py >= c.minY && py <= c.maxY && pz >= c.minZ && pz <= c.maxZ) {
+            return false;
+          }
+        } else if (c.type === 'cylinder') {
+          if (py >= c.minY && py <= c.maxY && (px - c.cx) ** 2 + (pz - c.cz) ** 2 <= c.radius * c.radius) {
+            return false;
+          }
+        } else if (c.type === 'trimesh') {
+          if (trimeshContainsPoint(px, py, pz, 0.14, c)) {
+            return false;
+          }
         }
       }
     }
@@ -246,12 +462,20 @@ export function createEnemySystem(scene, colliders) {
     return style === 'bow' ? 0x22d3ee : style === 'hybrid' ? 0xff9f1c : 0xff3314;
   }
 
-  function step(dt, player, isPlayerHidden = false, combatCallbacks = null) {
+  function step(dt, player, isPlayerHidden = false, combatCallbacks = null, focusX = player.x, focusZ = player.z) {
     if (!enabled) return;
     const now = performance.now() * 0.001;
     const canAttack = !!(combatCallbacks && combatCallbacks.active);
 
     for (const e of enemies) {
+      if (e.deathTimer > 0) {
+        e.deathTimer = Math.max(0, e.deathTimer - dt);
+        if (e.mixer) e.mixer.update(dt);
+        if (e.deathTimer === 0) {
+          e.group.visible = false;
+        }
+        continue;
+      }
       if (e.respawnTimer > 0) {
         e.respawnTimer = Math.max(0, e.respawnTimer - dt);
         if (e.respawnTimer === 0) {
@@ -270,20 +494,33 @@ export function createEnemySystem(scene, colliders) {
           e.group.visible = true;
           e.splatRing.visible = false;
           e.bowArrow.visible = false;
+          if (e.mixer) playEnemyAnim(e, 'idle', 1.0, 0.05);
         }
         continue;
       }
 
-      // GTA-style distance AI sleep & mesh culling beyond 82m / 95m
+      // GTA-style distance AI sleep & focus-aware mesh culling beyond 68m
+      const fdx = focusX - e.x;
+      const fdz = focusZ - e.z;
+      const fDistSq = fdx * fdx + fdz * fdz;
       const pdx = player.x - e.x;
       const pdz = player.z - e.z;
       const pDistSq = pdx * pdx + pdz * pdz;
-      if (pDistSq > 95 * 95) {
+      if (fDistSq > 68 * 68) {
         e.group.visible = false;
         continue;
       }
       e.group.visible = true;
       if (pDistSq > 80 * 80) {
+        // Distant idle enemies visible to FreeCam still keep clean idle pose without full AI/physics
+        if (e.mixer && e.hasGlbVisual) {
+          e._animAccum = (e._animAccum || 0) + dt;
+          e._lodTick = ((e._lodTick || 0) + 1) % 4;
+          if (e._lodTick === 0) {
+            e.mixer.update(Math.min(e._animAccum, 0.1));
+            e._animAccum = 0;
+          }
+        }
         continue;
       }
 
@@ -468,30 +705,60 @@ export function createEnemySystem(scene, colliders) {
         }
       }
 
-      // Limb & weapon pose animation
+      // Limb & skeletal animation update
       e.group.position.set(e.x, e.y, e.z);
       e.group.rotation.y = e.yaw;
-      e.torso.rotation.x = e.splatted ? -0.32 : moveSpeedVisual * 0.12;
       const walkSwing = moveSpeedVisual > 0.05 ? Math.sin(now * 9.5 + e.spawn.x) * 0.45 * moveSpeedVisual : 0;
-      e.legL.rotation.x = walkSwing;
-      e.legR.rotation.x = -walkSwing;
-
-      // Right Arm Katana Pose (windup -> slash -> guard)
-      if (e.meleeWindup > 0) {
-        const wProg = 1 - e.meleeWindup / 0.38;
-        e.rArmPivot.rotation.set(-2.25 * wProg - 0.3, 0, -0.35);
-      } else if (e.meleeSwing > 0) {
-        const sProg = 1 - e.meleeSwing / 0.24;
-        e.rArmPivot.rotation.set(-2.35 + sProg * 3.15, 0.35 * sProg, -0.2);
+      if (e.mixer && e.hasGlbVisual) {
+        let nextClip = 'idle';
+        let clipSpeed = 1.0;
+        if (e.staggerTimer > 0) {
+          nextClip = 'hit';
+          clipSpeed = 1.15;
+        } else if (e.meleeWindup > 0 || e.meleeSwing > 0) {
+          nextClip = 'slash';
+          clipSpeed = 1.65;
+        } else if (e.bowDraw > 0) {
+          nextClip = e.bowDraw > 0.25 ? 'draw' : 'aim';
+          clipSpeed = 1.3;
+        } else if (moveSpeedVisual > 0.75) {
+          nextClip = 'run';
+          clipSpeed = 1.1;
+        } else if (moveSpeedVisual > 0.05) {
+          nextClip = 'walk';
+          clipSpeed = 1.05;
+        }
+        playEnemyAnim(e, nextClip, clipSpeed, 0.14);
+        if (fDistSq > 42 * 42) {
+          e._animAccum = (e._animAccum || 0) + dt;
+          e._lodTick = ((e._lodTick || 0) + 1) % 3;
+          if (e._lodTick === 0) {
+            e.mixer.update(Math.min(e._animAccum, 0.08));
+            e._animAccum = 0;
+          }
+        } else {
+          e.mixer.update(Math.min(dt, 0.05));
+          e._animAccum = 0;
+        }
       } else {
-        e.rArmPivot.rotation.set(-0.35 - walkSwing * 0.4, 0, -0.15);
-      }
+        e.torso.rotation.x = e.splatted ? -0.32 : moveSpeedVisual * 0.12;
+        e.legL.rotation.x = walkSwing;
+        e.legR.rotation.x = -walkSwing;
 
-      // Left Arm Bow Pose (aim draw vs relaxed)
-      if (e.bowDraw > 0) {
-        e.lArmPivot.rotation.set(-1.42, -0.2, 0.12);
-      } else {
-        e.lArmPivot.rotation.set(-0.2 + walkSwing * 0.4, 0, 0.15);
+        if (e.meleeWindup > 0) {
+          const wProg = 1 - e.meleeWindup / 0.38;
+          e.rArmPivot.rotation.set(-2.25 * wProg - 0.3, 0, -0.35);
+        } else if (e.meleeSwing > 0) {
+          const sProg = 1 - e.meleeSwing / 0.24;
+          e.rArmPivot.rotation.set(-2.35 + sProg * 3.15, 0.35 * sProg, -0.2);
+        } else {
+          e.rArmPivot.rotation.set(-0.35 - walkSwing * 0.4, 0, -0.15);
+        }
+        if (e.bowDraw > 0) {
+          e.lArmPivot.rotation.set(-1.42, -0.2, 0.12);
+        } else {
+          e.lArmPivot.rotation.set(-0.2 + walkSwing * 0.4, 0, 0.15);
+        }
       }
 
       if (e.splatted) {
@@ -519,7 +786,7 @@ export function createEnemySystem(scene, colliders) {
     if (!enabled) return [];
     const hits = [];
     for (const e of enemies) {
-      if (e.respawnTimer > 0) continue;
+      if (e.deathTimer > 0 || e.respawnTimer > 0) continue;
       const dist = Math.hypot(e.x - playerX, e.z - playerZ);
       if (dist > radius || Math.abs(e.y - playerY) > 2.2) continue;
 
@@ -544,8 +811,13 @@ export function createEnemySystem(scene, colliders) {
       e.hp -= damage;
 
       if (finisher || e.hp <= 0) {
-        e.respawnTimer = 6.5;
-        e.group.visible = false;
+        e.deathTimer = e.mixer && e.actions?.death ? 1.4 : 0.0;
+        e.respawnTimer = 8.0;
+        if (e.deathTimer > 0) {
+          playEnemyAnim(e, 'death', 1.1, 0.08);
+        } else {
+          e.group.visible = false;
+        }
         e.splatRing.visible = false;
         e.bowArrow.visible = false;
         hits.push({ enemy: e, finisher: true, stealthKill, x: e.x, y: e.y + 1.0, z: e.z });
@@ -567,11 +839,26 @@ export function createEnemySystem(scene, colliders) {
     rebuildEnemiesForMap(activeMapId);
   }
 
+  function setPrewarmVisible(active) {
+    for (const e of enemies) {
+      if (active) {
+        e._pwVis = e.group.visible;
+        e.group.visible = true;
+      } else if (e._pwVis !== undefined) {
+        e.group.visible = e._pwVis;
+        delete e._pwVis;
+      }
+    }
+  }
+
   return {
     enemies,
     step,
     resolveSlash,
     setEnabled,
     setActiveMap,
+    setPrewarmVisible,
+    isReady: () => enemyModelsSettled >= ENEMY_MODEL_COUNT && enemies.every((e) => e.hasGlbVisual),
+    getTextures: () => enemyAssetTextures,
   };
 }

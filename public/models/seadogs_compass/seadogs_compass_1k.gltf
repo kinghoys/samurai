@@ -1,0 +1,307 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 4992,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2925,
+      "bufferView": 0,
+      "byteOffset": 9984
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 462,
+      "bufferView": 0,
+      "byteOffset": 15836
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1797,
+      "max": [
+        0.04353165253996849,
+        0.020549556240439415,
+        0.06299209594726562
+      ],
+      "min": [
+        -0.03738117590546608,
+        0.0000941883772611618,
+        -0.0404045470058918
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1797,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1797,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 989,
+      "max": [
+        0.0374724417924881,
+        0.007170196156948805,
+        0.08441440016031265
+      ],
+      "min": [
+        -0.0374724417924881,
+        -0.0018886234611272812,
+        -0.00251801498234272
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 989,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 989,
+      "bufferView": 2,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 231,
+      "max": [
+        0.007018595468252897,
+        0.007927638478577137,
+        0.021512845531105995
+      ],
+      "min": [
+        -0.007018596399575472,
+        0.006705278065055609,
+        -0.02235601656138897
+      ],
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 231,
+      "bufferView": 3,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 231,
+      "bufferView": 3,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 16760,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 16760,
+      "byteLength": 57504,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 74264,
+      "byteLength": 31648,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 105912,
+      "byteLength": 7392,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "seadogs_compass_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/seadogs_compass_nor_gl_1k.jpg"
+    },
+    {
+      "name": "seadogs_compass_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/seadogs_compass_diff_1k.jpg"
+    },
+    {
+      "name": "seadogs_compass_metal-seadogs_compass_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/seadogs_compass_arm_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "seadogs_compass.bin",
+      "byteLength": 113304
+    }
+  ],
+  "materials": [
+    {
+      "name": "seadogs_compass",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cylinder.005",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 3,
+            "NORMAL": 4,
+            "TEXCOORD_0": 5
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Cylinder.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 1
+        }
+      ]
+    },
+    {
+      "name": "Cylinder.002",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 9,
+            "NORMAL": 10,
+            "TEXCOORD_0": 11
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 2
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "seadogs_compass",
+      "translation": [
+        0,
+        0.00008968263864517212,
+        0
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "seadogs_compass_lid",
+      "translation": [
+        0,
+        0.013133298605680466,
+        -0.038380496203899384
+      ],
+      "rotation": [
+        -0.8660253882408142,
+        0,
+        0,
+        0.4999999701976776
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "seadogs_compass_needle",
+      "rotation": [
+        0,
+        0.3826834559440613,
+        0,
+        0.9238795638084412
+      ],
+      "mesh": 2
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1,
+        2
+      ]
+    }
+  ],
+  "scene": 0
+}

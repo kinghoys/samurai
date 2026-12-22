@@ -5,6 +5,13 @@
  * Dead Hang / One-Hand Sword Hang, Shimmy, Pull-Up Climb, and Opposite Wall-Kicks.
  */
 
+import { sampleWaterWaveHeight } from './waterPhysics.js';
+import {
+  resolvePlayerTrimeshWalls,
+  queryTrimeshSupport,
+  trimeshContainsPoint,
+} from './meshCollider.js';
+
 export const TICK_RATE = 60;
 export const FIXED_DT = 1 / TICK_RATE;
 
@@ -87,6 +94,7 @@ export function createPlayerState(spawn = { x: -14, y: 0, z: 16, yaw: Math.PI * 
     grounded: true,
     stance: 'stand', // 'stand' | 'crouch' | 'prone'
     inWater: false,
+    swimming: false,
     waterSurfaceY: 0,
     waterSplashTimer: 0,
     tick: 0,
@@ -126,7 +134,7 @@ export function refreshAirCombat(state, weapon) {
   }
 }
 
-export function stepPlayer(state, input, allColliders, events, weapon = null, waterZones = []) {
+export function stepPlayer(state, input, allColliders, events, weapon = null, waterZones = [], waterTime = 0) {
   const colliders = gatherNearbyColliders(state.x, state.z, allColliders, 8.5);
   const cfg = PHYSICS_CONFIG;
   const r = cfg.radius;
@@ -153,7 +161,7 @@ export function stepPlayer(state, input, allColliders, events, weapon = null, wa
   if (state.dashCooldown > 0) state.dashCooldown = Math.max(0, state.dashCooldown - FIXED_DT);
   if (state.waterSplashTimer > 0) state.waterSplashTimer = Math.max(0, state.waterSplashTimer - FIXED_DT);
 
-  // Sample physical water zones (only applies when player is actually wading below bridges/stepping stones)
+  // Sample physical water zones (deep basins allow chest-deep buoyancy, swimming & diving)
   const wasInWater = !!state.inWater;
   let activeWater = null;
   if (state.mode === 'normal' && waterZones && waterZones.length) {
@@ -164,19 +172,22 @@ export function stepPlayer(state, input, allColliders, events, weapon = null, wa
         state.x <= wz.maxX &&
         state.z >= wz.minZ &&
         state.z <= wz.maxZ &&
-        state.y <= wz.surfaceY + 0.08
+        state.y <= wz.surfaceY + 0.35
       ) {
         activeWater = wz;
         break;
       }
     }
   }
-  state.inWater = !!activeWater;
-  state.waterSurfaceY = activeWater ? activeWater.surfaceY : 0;
-  if (activeWater && !wasInWater) {
+  const liveSurfaceY = activeWater ? activeWater.surfaceY + sampleWaterWaveHeight(state.x, state.z, waterTime) : 0;
+  const submergeDepth = activeWater ? liveSurfaceY - state.y : 0;
+  state.inWater = !!activeWater && submergeDepth > 0.02;
+  state.swimming = !!activeWater && submergeDepth > 0.65;
+  state.waterSurfaceY = liveSurfaceY;
+  if (state.inWater && !wasInWater) {
     const impact = Math.max(1.2, Math.abs(state.vy));
-    if (state.vy < -2.0) state.vy *= 0.55; // fluid splash impact damping
-    events.onWaterSplash?.(state.x, activeWater.surfaceY, state.z, Math.min(1.5, impact / 10));
+    if (state.vy < -2.0) state.vy *= 0.42; // fluid splash impact damping
+    events.onWaterSplash?.(state.x, liveSurfaceY, state.z, Math.min(1.8, impact / 8.0));
     state.waterSplashTimer = 0.24;
   }
 
@@ -590,101 +601,168 @@ export function stepPlayer(state, input, allColliders, events, weapon = null, wa
     events.onDash?.();
   }
 
-  if (state.dashTimer > 0) {
-    state.dashTimer = Math.max(0, state.dashTimer - FIXED_DT);
-    state.vx = state.dashDirX * 21.0;
-    state.vz = state.dashDirZ * 21.0;
-    if (!state.grounded) state.vy = 0;
-    if (state.dashTimer === 0) {
-      if (hasMove) {
-        const exitSpeed = input.sprint ? cfg.sprintSpeed : cfg.walkSpeed;
-        state.vx = state.dashDirX * exitSpeed;
-        state.vz = state.dashDirZ * exitSpeed;
-      } else {
-        state.vx = 0;
-        state.vz = 0;
-      }
-    }
-  } else {
-    const baseSpeed =
-      state.stance === 'prone'
-        ? cfg.proneSpeed
-        : state.stance === 'crouch'
-          ? cfg.crouchSpeed
-          : input.sprint
-            ? cfg.sprintSpeed
-            : cfg.walkSpeed;
-    const maxSpeed = activeWater ? baseSpeed * 0.68 : baseSpeed;
-    const targetVx = input.moveX * maxSpeed + (activeWater?.currentX || 0);
-    const targetVz = input.moveZ * maxSpeed + (activeWater?.currentZ || 0);
-
-    if (hasMove) {
-      state.yaw = Math.atan2(input.moveX, input.moveZ);
-    }
-
-    const baseAccel = state.grounded
-      ? hasMove
-        ? cfg.groundAccel
-        : cfg.groundDecel
-      : state.wallJumpLock > 0
-        ? 0
-        : hasMove
-          ? cfg.airAccel
-          : cfg.airDrag;
-    const accel = activeWater ? baseAccel * 0.72 : baseAccel;
-
+  if (state.swimming && activeWater) {
+    if (state.stance !== 'stand') state.stance = 'stand';
+    state.grounded = false;
+    const swimSpeed = input.sprint ? 7.6 : 5.4;
+    const targetVx = input.moveX * swimSpeed + (activeWater.currentX || 0);
+    const targetVz = input.moveZ * swimSpeed + (activeWater.currentZ || 0);
+    if (hasMove) state.yaw = Math.atan2(input.moveX, input.moveZ);
+    const stepSwim = 18.0 * FIXED_DT;
     const dvx = targetVx - state.vx;
     const dvz = targetVz - state.vz;
     const dvLen = Math.hypot(dvx, dvz);
-    const maxStep = accel * FIXED_DT;
-    if (dvLen > maxStep && dvLen > 0.0001) {
-      state.vx += (dvx / dvLen) * maxStep;
-      state.vz += (dvz / dvLen) * maxStep;
+    if (dvLen > stepSwim && dvLen > 0.0001) {
+      state.vx += (dvx / dvLen) * stepSwim;
+      state.vz += (dvz / dvLen) * stepSwim;
     } else {
       state.vx = targetVx;
       state.vz = targetVz;
     }
-  }
+    state.airDashesLeft = maxAirDashes;
+    state.wallStepUsed = false;
 
-  if (
-    state.tick - state.lastPressTick <= cfg.bufferTicks &&
-    state.tick - state.lastGroundTick <= cfg.coyoteTicks
-  ) {
-    state.dashTimer = 0;
-    state.vy = cfg.jumpVelocity;
-    state.grounded = false;
-    state.lastPressTick = -10000;
-    state.lastGroundTick = -10000;
-    if (!input.jumpHeld) {
+    const floatTargetY = liveSurfaceY - 1.16;
+    if (input.jumpPressed) {
+      // Dolphin breach leap out of deep water onto piers, boats & riverbanks
+      state.vy = 9.6;
+      state.y = Math.max(state.y, liveSurfaceY - 0.8);
+      state.lastPressTick = -10000;
+      events.onWaterSplash?.(state.x, liveSurfaceY, state.z, 1.25);
+      events.onJump();
+    } else if (input.crouchHeld) {
+      // Hold C to dive underwater toward basin floor
+      state.vy = Math.max(-6.5, state.vy - 20.0 * FIXED_DT);
+    } else {
+      const depthErr = floatTargetY - state.y;
+      const buoyAccel = depthErr > 0 ? depthErr * 28.0 : depthErr * 15.0;
+      state.vy += buoyAccel * FIXED_DT;
+      state.vy *= Math.exp(-4.6 * FIXED_DT);
+    }
+    if (state.waterSplashTimer <= 0 && Math.hypot(state.vx, state.vz) > 0.9) {
+      events.onWaterSplash?.(state.x, liveSurfaceY, state.z, 0.55);
+      state.waterSplashTimer = 0.28;
+    }
+  } else {
+    if (state.dashTimer > 0) {
+      state.dashTimer = Math.max(0, state.dashTimer - FIXED_DT);
+      state.vx = state.dashDirX * 21.0;
+      state.vz = state.dashDirZ * 21.0;
+      if (!state.grounded) state.vy = 0;
+      if (state.dashTimer === 0) {
+        if (hasMove) {
+          const exitSpeed = input.sprint ? cfg.sprintSpeed : cfg.walkSpeed;
+          state.vx = state.dashDirX * exitSpeed;
+          state.vz = state.dashDirZ * exitSpeed;
+        } else {
+          state.vx = 0;
+          state.vz = 0;
+        }
+      }
+    } else {
+      const baseSpeed =
+        state.stance === 'prone'
+          ? cfg.proneSpeed
+          : state.stance === 'crouch'
+            ? cfg.crouchSpeed
+            : input.sprint
+              ? cfg.sprintSpeed
+              : cfg.walkSpeed;
+      const maxSpeed = state.inWater ? baseSpeed * 0.68 : baseSpeed;
+      const targetVx = input.moveX * maxSpeed + (activeWater?.currentX || 0);
+      const targetVz = input.moveZ * maxSpeed + (activeWater?.currentZ || 0);
+
+      if (hasMove) {
+        state.yaw = Math.atan2(input.moveX, input.moveZ);
+      }
+
+      const baseAccel = state.grounded
+        ? hasMove
+          ? cfg.groundAccel
+          : cfg.groundDecel
+        : state.wallJumpLock > 0
+          ? 0
+          : hasMove
+            ? cfg.airAccel
+            : cfg.airDrag;
+      const accel = state.inWater ? baseAccel * 0.72 : baseAccel;
+
+      const dvx = targetVx - state.vx;
+      const dvz = targetVz - state.vz;
+      const dvLen = Math.hypot(dvx, dvz);
+      const maxStep = accel * FIXED_DT;
+      if (dvLen > maxStep && dvLen > 0.0001) {
+        state.vx += (dvx / dvLen) * maxStep;
+        state.vz += (dvz / dvLen) * maxStep;
+      } else {
+        state.vx = targetVx;
+        state.vz = targetVz;
+      }
+    }
+
+    if (
+      state.tick - state.lastPressTick <= cfg.bufferTicks &&
+      state.tick - state.lastGroundTick <= cfg.coyoteTicks
+    ) {
+      state.dashTimer = 0;
+      state.vy = cfg.jumpVelocity;
+      state.grounded = false;
+      state.lastPressTick = -10000;
+      state.lastGroundTick = -10000;
+      if (!input.jumpHeld) {
+        state.vy *= cfg.jumpCutMultiplier;
+      }
+      events.onJump();
+    } else if (input.jumpReleased && state.vy > 0) {
       state.vy *= cfg.jumpCutMultiplier;
     }
-    events.onJump();
-  } else if (input.jumpReleased && state.vy > 0) {
-    state.vy *= cfg.jumpCutMultiplier;
-  }
 
-  if (state.dashTimer <= 0) {
-    let g = state.vy < 0 ? cfg.fallGravity : cfg.riseGravity;
-    if (input.jumpHeld && Math.abs(state.vy) < cfg.apexThreshold) {
-      g *= cfg.apexHangFactor;
+    if (state.dashTimer <= 0) {
+      let g = state.vy < 0 ? cfg.fallGravity : cfg.riseGravity;
+      if (input.jumpHeld && Math.abs(state.vy) < cfg.apexThreshold) {
+        g *= cfg.apexHangFactor;
+      }
+      state.vy = Math.max(-cfg.maxFallSpeed, state.vy - g * FIXED_DT);
     }
-    state.vy = Math.max(-cfg.maxFallSpeed, state.vy - g * FIXED_DT);
   }
 
   const prevGrounded = state.grounded;
   const prevVy = state.vy;
 
-  state.x += state.vx * FIXED_DT;
-  resolveAxis(state, colliders, r, h, cfg.stepHeight, true);
+  // Anti-tunneling horizontal sub-stepping so fast sprints/dashes never pass through thin walls, trunks or rocks
+  const moveStepX = state.vx * FIXED_DT;
+  const moveStepZ = state.vz * FIXED_DT;
+  const hMoveDist = Math.hypot(moveStepX, moveStepZ);
+  const substeps = hMoveDist > 0.14 ? Math.min(6, Math.ceil(hMoveDist / 0.14)) : 1;
+  const subDx = moveStepX / substeps;
+  const subDz = moveStepZ / substeps;
 
-  state.z += state.vz * FIXED_DT;
-  resolveAxis(state, colliders, r, h, cfg.stepHeight, false);
+  for (let si = 0; si < substeps; si++) {
+    state.prevX = state.x;
+    state.prevZ = state.z;
+    state.x += subDx;
+    resolveAxis(state, colliders, r, h, cfg.stepHeight, true);
 
-  resolveOverlapMTV(state, colliders, r, h);
+    state.z += subDz;
+    resolveAxis(state, colliders, r, h, cfg.stepHeight, false);
+
+    resolveOverlapMTV(state, colliders, r, h);
+
+    for (let ci = 0; ci < colliders.length; ci++) {
+      const c = colliders[ci];
+      if (!overlapsXZ(state.x, state.z, r + 0.08, c)) continue;
+      if (c.type === 'cylinder') {
+        resolveCylinderHorizontal(state, c, r, h, cfg.stepHeight);
+      } else if (c.type === 'trimesh') {
+        resolvePlayerTrimeshWalls(state, c, r, h, cfg.stepHeight);
+      }
+    }
+  }
 
   state.y += state.vy * FIXED_DT;
   let landedOnY = null;
   let hitCeiling = false;
+  const tmSupport = { landedOnY: null, ceilingY: null, checkCeiling: state.vy > 0 };
 
   for (const c of colliders) {
     if (!overlapsXZ(state.x, state.z, r, c)) continue;
@@ -703,6 +781,28 @@ export function stepPlayer(state, input, allColliders, events, weapon = null, wa
           hitCeiling = true;
         }
       }
+    } else if (c.type === 'cylinder') {
+      const dx = state.x - c.cx;
+      const dz = state.z - c.cz;
+      if (dx * dx + dz * dz <= (c.radius + r * 0.72) * (c.radius + r * 0.72)) {
+        if (state.y < c.maxY && state.y + h > c.minY) {
+          if (state.vy <= 0 && state.prevY >= c.maxY - cfg.stepHeight) {
+            if (landedOnY === null || c.maxY > landedOnY) landedOnY = c.maxY;
+          }
+        }
+      }
+    } else if (c.type === 'trimesh') {
+      tmSupport.landedOnY = null;
+      tmSupport.ceilingY = null;
+      queryTrimeshSupport(state.x, state.y, state.z, state.prevY, r, h, cfg.stepHeight, c, tmSupport);
+      if (tmSupport.landedOnY !== null && (landedOnY === null || tmSupport.landedOnY > landedOnY)) {
+        landedOnY = tmSupport.landedOnY;
+      }
+      if (tmSupport.ceilingY !== null && state.vy > 0) {
+        state.y = tmSupport.ceilingY - h;
+        state.vy = 0;
+        hitCeiling = true;
+      }
     } else if (c.type === 'ramp') {
       const surfaceY = rampHeightAt(c, state.x, state.z);
       const bottomMinY = surfaceY - c.thickness;
@@ -718,6 +818,19 @@ export function stepPlayer(state, input, allColliders, events, weapon = null, wa
     let bestSnap = null;
     for (const c of colliders) {
       if (!overlapsXZ(state.x, state.z, r, c)) continue;
+      if (c.type === 'trimesh') {
+        tmSupport.landedOnY = null;
+        tmSupport.ceilingY = null;
+        tmSupport.checkCeiling = false;
+        queryTrimeshSupport(state.x, state.y - 0.16, state.z, state.y + 0.15, r, h, cfg.stepHeight, c, tmSupport);
+        if (tmSupport.landedOnY !== null) {
+          const drop = state.y - tmSupport.landedOnY;
+          if (drop > 0 && drop <= 0.36 && (bestSnap === null || tmSupport.landedOnY > bestSnap)) {
+            bestSnap = tmSupport.landedOnY;
+          }
+        }
+        continue;
+      }
       const topY = c.type === 'ramp' ? rampHeightAt(c, state.x, state.z) : c.maxY;
       const drop = state.y - topY;
       if (drop > 0 && drop <= 0.34) {
@@ -1039,12 +1152,53 @@ function findAdjacentLedgeTarget(x, ledgeY, z, dirX, dirZ, wallNx, wallNz, r, so
   return best;
 }
 
+function resolveCylinderHorizontal(state, c, r, h, stepHeight) {
+  if (state.y >= c.maxY - 0.002 || state.y + h <= c.minY + 0.002) return;
+  if (c.maxY - state.y <= stepHeight && state.grounded) return;
+  const dx = state.x - c.cx;
+  const dz = state.z - c.cz;
+  const sumR = c.radius + r;
+  const dSq = dx * dx + dz * dz;
+  if (dSq >= sumR * sumR) return;
+  const d = Math.sqrt(dSq);
+  let ux = 1;
+  let uz = 0;
+  if (d > 1e-4) {
+    ux = dx / d;
+    uz = dz / d;
+  }
+  state.x = c.cx + ux * (sumR + SKIN);
+  state.z = c.cz + uz * (sumR + SKIN);
+  const vn = state.vx * ux + state.vz * uz;
+  if (vn < 0) {
+    state.vx -= vn * ux;
+    state.vz -= vn * uz;
+  }
+}
+
 function isSpaceClear(x, y, z, r, h, colliders, ignoreCollider = null) {
   for (const c of colliders) {
-    if (c === ignoreCollider || c.type !== 'box') continue;
-    if (!overlapsXZ(x, z, r * 0.9, c)) continue;
-    if (y + 0.05 < c.maxY && y + h - 0.05 > c.minY) {
-      return false;
+    if (c === ignoreCollider) continue;
+    if (c.type === 'box') {
+      if (!overlapsXZ(x, z, r * 0.9, c)) continue;
+      if (y + 0.05 < c.maxY && y + h - 0.05 > c.minY) {
+        return false;
+      }
+    } else if (c.type === 'cylinder') {
+      if (y + 0.05 < c.maxY && y + h - 0.05 > c.minY) {
+        const dx = x - c.cx;
+        const dz = z - c.cz;
+        const sr = c.radius + r * 0.85;
+        if (dx * dx + dz * dz < sr * sr) return false;
+      }
+    } else if (c.type === 'trimesh') {
+      if (!overlapsXZ(x, z, r * 0.9, c)) continue;
+      if (
+        trimeshContainsPoint(x, y + 0.45, z, r * 0.85, c) ||
+        trimeshContainsPoint(x, y + h - 0.25, z, r * 0.85, c)
+      ) {
+        return false;
+      }
     }
   }
   return true;
@@ -1052,6 +1206,7 @@ function isSpaceClear(x, y, z, r, h, colliders, ignoreCollider = null) {
 
 function resolveAxis(state, colliders, r, h, stepHeight, isX) {
   for (const c of colliders) {
+    if (c.type !== 'box' && c.type !== 'ramp') continue;
     if (!overlapsXZ(state.x, state.z, r, c)) continue;
 
     if (c.type === 'ramp') {

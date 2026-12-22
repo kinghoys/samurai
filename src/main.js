@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildWorld } from './world.js';
 import { buildSamuraiMap } from './samuraiMap.js';
 import { createCharacter } from './character.js';
@@ -69,10 +70,10 @@ sun.shadow.normalBias = 0.025;
 const sunCam = sun.shadow.camera;
 sunCam.near = 1;
 sunCam.far = 90;
-sunCam.left = -24;
-sunCam.right = 24;
-sunCam.top = 24;
-sunCam.bottom = -24;
+sunCam.left = -20;
+sunCam.right = 20;
+sunCam.top = 20;
+sunCam.bottom = -20;
 const sunOffset = new THREE.Vector3(18, 28, 14);
 scene.add(sun);
 scene.add(sun.target);
@@ -84,6 +85,7 @@ scene.add(rimLight);
 // Build arenas & runner
 let activeMapId = 'samurai';
 let mapReady = false;
+let ragdollCollidersDirty = false;
 const colliders = [];
 const colliderGrid = createSpatialGrid(16);
 colliders.spatialGrid = colliderGrid;
@@ -95,11 +97,14 @@ const greyboxMap = buildWorld(scene, maxAniso);
 const samuraiMap = buildSamuraiMap(scene, maxAniso, {
   renderer,
   camera,
+  onWaterSplash(wx, wy, wz, strength) {
+    physicsEvents.onWaterSplash(wx, wy, wz, strength);
+  },
   onColliderAdded(box) {
     if (mapReady && activeMapId === 'samurai') {
       colliders.push(box);
       colliderGrid.insert(box);
-      ragdollSystem.rebuildWorldColliders(colliders);
+      ragdollCollidersDirty = true;
     }
   },
 });
@@ -118,6 +123,9 @@ const grassSystem = createGrassSystem(scene);
 const enemySystem = createEnemySystem(scene, colliders);
 const bladeBasePos = new THREE.Vector3();
 const bladeTipPos = new THREE.Vector3();
+const _tmpVecA = new THREE.Vector3();
+const _tmpVecB = new THREE.Vector3();
+const _tmpVecC = new THREE.Vector3();
 let currentWeapon = WEAPONS.katana;
 character.setWeapon(currentWeapon);
 fpView.setWeapon(currentWeapon);
@@ -195,6 +203,7 @@ const elMultiRoster = document.querySelector('#multi-roster');
 const elCrosshair = document.querySelector('#crosshair');
 const elBowVignette = document.querySelector('#bow-focus-vignette');
 const btnInk = document.querySelector('#btn-ink');
+const btnFreeCam = document.querySelector('#btn-freecam');
 const btnTilt = document.querySelector('#btn-tilt');
 const btnSound = document.querySelector('#btn-sound');
 const btnSettings = document.querySelector('#btn-settings');
@@ -381,6 +390,18 @@ const camState = {
   shakeTime: 0,
 };
 
+// Dev Cheat Free-Cam (F9 / 0) for flying freely across the map & through walls
+const freeCam = {
+  enabled: false,
+  x: 0,
+  y: 12,
+  z: 22,
+  yaw: 0,
+  pitch: -0.25,
+  speed: 24,
+  lmbDown: false,
+};
+
 function resetCourse(silent = false) {
   koTimer = 0;
   localRagdollHandle = null;
@@ -519,8 +540,21 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Digit7' && !e.repeat) selectWeapon('saber');
   if (e.code === 'Digit8' && !e.repeat) selectWeapon('mace');
   if (e.code === 'Digit9' && !e.repeat) selectWeapon('bow');
+  if ((e.code === 'F9' || e.code === 'Digit0') && !e.repeat) {
+    e.preventDefault();
+    toggleFreeCam();
+    return;
+  }
+  if (e.code === 'KeyG' && !e.repeat && freeCam.enabled) {
+    teleportPlayerToFreeCam();
+    return;
+  }
   if (e.code === 'KeyV' && !e.repeat) {
-    toggleFirstPerson();
+    if (freeCam.enabled) {
+      toggleFreeCam(false);
+    } else {
+      toggleFirstPerson();
+    }
   }
   if (e.code === 'KeyP' && !e.repeat) {
     toggleMultiplayerPanel();
@@ -748,6 +782,19 @@ function requestPointerLockSafe() {
 canvas.addEventListener('mousedown', (e) => {
   if (inHomeScreen || settingsOpen || joinModalOpen || serversOpen || koTimer > 0) return;
   sound.unlock();
+  if (freeCam.enabled) {
+    if (e.button === 0) {
+      freeCam.lmbDown = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      if (document.pointerLockElement !== canvas) requestPointerLockSafe();
+    } else if (e.button === 2) {
+      rmbDown = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    }
+    return;
+  }
   if (e.button === 0) {
     if (fpMode && document.pointerLockElement !== canvas) {
       requestPointerLockSafe();
@@ -784,6 +831,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 window.addEventListener('mouseup', (e) => {
   if (e.button === 0) {
+    freeCam.lmbDown = false;
     if (bowState.cancelled) {
       bowState.cancelled = false;
     } else if (bowState.drawing) {
@@ -815,6 +863,20 @@ window.addEventListener('mousemove', (e) => {
   const baseSens = settings.sensitivity || 1.0;
   const sens = baseSens * (1 - bowZoomBlend * 0.42);
   const ySign = settings.invertY ? -1 : 1;
+  if (freeCam.enabled) {
+    if (document.pointerLockElement === canvas) {
+      freeCam.yaw -= e.movementX * 0.0024 * baseSens;
+      freeCam.pitch = THREE.MathUtils.clamp(freeCam.pitch - e.movementY * 0.0024 * baseSens * ySign, -1.52, 1.52);
+    } else if (rmbDown || freeCam.lmbDown) {
+      const dx = e.clientX - lastMouseX;
+      const dy = e.clientY - lastMouseY;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      freeCam.yaw -= dx * 0.0045 * baseSens;
+      freeCam.pitch = THREE.MathUtils.clamp(freeCam.pitch - dy * 0.0045 * baseSens * ySign, -1.52, 1.52);
+    }
+    return;
+  }
   if (fpMode) {
     if (document.pointerLockElement === canvas) {
       fpYaw -= e.movementX * 0.0024 * sens;
@@ -838,10 +900,83 @@ canvas.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
+    if (freeCam.enabled) {
+      freeCam.speed = Math.round(THREE.MathUtils.clamp(freeCam.speed * (e.deltaY < 0 ? 1.15 : 0.87), 4, 140));
+      showToast(`Free-Cam Speed: ${freeCam.speed} m/s`);
+      return;
+    }
     camState.distance = THREE.MathUtils.clamp(camState.distance + e.deltaY * 0.012, 13, 34);
   },
   { passive: false }
 );
+
+function toggleFreeCam(force = null) {
+  const next = typeof force === 'boolean' ? force : !freeCam.enabled;
+  if (next === freeCam.enabled) return;
+  freeCam.enabled = next;
+  btnFreeCam?.classList.toggle('active', next);
+  if (btnFreeCam) btnFreeCam.textContent = next ? 'FreeCam: ON [F9]' : 'FreeCam [F9]';
+
+  if (next) {
+    clearAllMovementInputs();
+    freeCam.x = camera.position.x;
+    freeCam.y = camera.position.y;
+    freeCam.z = camera.position.z;
+    const euler = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+    freeCam.yaw = euler.y;
+    freeCam.pitch = THREE.MathUtils.clamp(euler.x, -1.52, 1.52);
+    camera.far = 380;
+    camera.updateProjectionMatrix();
+    if (scene.fog) {
+      scene.fog.near = 180;
+      scene.fog.far = 380;
+    }
+    pipeline.setEnabled(false);
+    character.root.visible = true;
+    fpView.setVisible(false);
+    elCrosshair.classList.add('hidden');
+    if (!inHomeScreen && !settingsOpen) requestPointerLockSafe();
+    showToast('DEV FREE-CAM ON · WASD Fly · Space/E Up · C/Q Down · Shift Fast · G Teleport · F9/0 Exit', 4.5);
+  } else {
+    freeCam.lmbDown = false;
+    camera.far = 180;
+    camera.updateProjectionMatrix();
+    if (scene.fog) {
+      scene.fog.near = 55;
+      scene.fog.far = 128;
+    }
+    pipeline.setEnabled(!fpMode && tiltEnabled);
+    character.root.visible = inHomeScreen ? true : !fpMode && koTimer <= 0;
+    fpView.setVisible(fpMode && !inHomeScreen && koTimer <= 0);
+    elCrosshair.classList.toggle('hidden', !fpMode || inHomeScreen);
+    if (!fpMode && document.pointerLockElement === canvas) {
+      document.exitPointerLock?.();
+    }
+    showToast('DEV FREE-CAM OFF — Back to Ninja Control');
+  }
+}
+
+function teleportPlayerToFreeCam() {
+  player.x = freeCam.x;
+  player.y = Math.max(0.15, freeCam.y);
+  player.z = freeCam.z;
+  player.prevX = player.x;
+  player.prevY = player.y;
+  player.prevZ = player.z;
+  player.vx = 0;
+  player.vy = 0;
+  player.vz = 0;
+  player.mode = 'normal';
+  player.grounded = false;
+  vfx.spawnRing(player.x, player.y + 0.1, player.z, { color: 0x38e8ff, startScale: 0.4, endScale: 2.8, life: 0.34 });
+  spawnDust(player.x, player.y, player.z, 10, 3.0);
+  showToast(`Teleported Ninja to (${Math.round(player.x)}, ${Math.round(player.y)}, ${Math.round(player.z)})`);
+}
+
+btnFreeCam?.addEventListener('click', () => {
+  if (inHomeScreen) enterGame();
+  toggleFreeCam();
+});
 
 function toggleFirstPerson(forceMode = null) {
   const next = typeof forceMode === 'boolean' ? forceMode : !fpMode;
@@ -1352,6 +1487,7 @@ function closeServersModal() {
 }
 
 function openHomeScreen() {
+  if (freeCam.enabled) toggleFreeCam(false);
   inHomeScreen = true;
   koTimer = 0;
   localRagdollHandle = null;
@@ -1372,6 +1508,9 @@ let perfAccumMs = 0;
 let perfFrames = 0;
 let perfMaxMs = 0;
 let shadowTick = 0;
+let shadowMinCooldown = 0;
+let lastShadowSnapX = Infinity;
+let lastShadowSnapZ = Infinity;
 
 let shadersPrewarmed = false;
 let shadersPrewarming = false;
@@ -1382,25 +1521,58 @@ async function prewarmShaders() {
   if (shadersPrewarmed || shadersPrewarming) return;
   shadersPrewarming = true;
   const prevCharVis = character.root.visible;
+  const prevChunksVis = activeMapId === 'samurai' ? samuraiMap.setAllChunksVisible(true) : null;
   character.root.visible = true;
   fpView.setVisible(true);
   vfx.setPrewarmVisible(true);
   ragdollSystem.setPrewarmVisible(true);
+  enemySystem.setPrewarmVisible(true);
+  grassSystem.setPrewarmVisible?.(true);
   if (dustPool[0]) dustPool[0].mesh.visible = true;
   try {
+    // Initialize every active scene, enemy & grass texture onto the GPU upfront so movement never triggers genMip hitches
+    const initMatTextures = (tex) => {
+      if (tex && tex.isTexture && !tex.__gpuReady && renderer?.initTexture) {
+        try {
+          renderer.initTexture(tex);
+          tex.__gpuReady = true;
+        } catch {}
+      }
+    };
+    scene.traverse((obj) => {
+      if (!obj.isMesh || !obj.visible) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        for (const k of Object.keys(m)) initMatTextures(m[k]);
+        if (m.uniforms) {
+          for (const u of Object.values(m.uniforms)) initMatTextures(u?.value);
+        }
+      }
+    });
+    for (const tex of enemySystem.getTextures?.() || []) initMatTextures(tex);
+    for (const tex of grassSystem.getTextures?.() || []) initMatTextures(tex);
+
     if (typeof renderer.compileAsync === 'function') {
       await renderer.compileAsync(scene, camera);
     } else {
       renderer.compile(scene, camera);
     }
+    if (settings.shadows) {
+      renderer.shadowMap.needsUpdate = true;
+      renderer.render(scene, camera);
+    }
     shadersPrewarmed = true;
   } catch (err) {
     console.warn('Shader prewarm warning:', err);
   } finally {
+    if (prevChunksVis) samuraiMap.restoreChunksVisible(prevChunksVis);
     character.root.visible = inHomeScreen ? true : !fpMode && koTimer <= 0;
     fpView.setVisible(fpMode && !inHomeScreen && koTimer <= 0);
     vfx.setPrewarmVisible(false);
     ragdollSystem.setPrewarmVisible(false);
+    enemySystem.setPrewarmVisible(false);
+    grassSystem.setPrewarmVisible?.(false);
     if (dustPool[0]) dustPool[0].mesh.visible = dustPool[0].life > 0;
     shadersPrewarming = false;
     if (pendingEnterGame && inHomeScreen) {
@@ -1447,11 +1619,11 @@ function updateHomeStreamUI() {
 function requestEnterSolo() {
   if (activeMapId === 'samurai' && !shadersPrewarmed) {
     const st = samuraiMap.getStreamProgress();
-    if (st.corePending > 0 || shadersPrewarming) {
+    if (st.corePending > 0 || !enemySystem.isReady?.() || !grassSystem.isReady?.() || shadersPrewarming) {
       pendingEnterGame = true;
       pendingEnterDeadline = performance.now() + 3000;
       btnHomePlay.textContent = 'LOADING VALLEY...';
-      if (st.corePending === 0 && !shadersPrewarming) prewarmShaders();
+      if (st.corePending === 0 && enemySystem.isReady?.() && grassSystem.isReady?.() && !shadersPrewarming) prewarmShaders();
       return;
     }
   }
@@ -1466,7 +1638,7 @@ function enterGame() {
   elHud.classList.remove('hud-hidden');
   if (settings.shadows) renderer.shadowMap.needsUpdate = true;
   toggleFirstPerson(settings.defaultView === '1st');
-  if (!shadersPrewarmed && !shadersPrewarming) {
+  if (!shadersPrewarmed && !shadersPrewarming && enemySystem.isReady?.() && grassSystem.isReady?.()) {
     prewarmShaders();
   }
   if (!multiplayer.isActive) {
@@ -1835,16 +2007,16 @@ const physicsEvents = {
     vfx.spawnSparks(x, y, z, { count: 12, color: currentWeapon.dashTrailColor, speed: 5.5, up: 2.2, life: 0.28 });
   },
   onWaterSplash(wx, wy, wz, strength = 0.7) {
-    vfx.spawnRing(wx, wy + 0.03, wz, { color: 0xa6ecff, startScale: 0.35, endScale: 1.9 + strength * 1.4, life: 0.42 });
+    vfx.spawnRing(wx, wy + 0.03, wz, { color: 0x9ceaff, startScale: 0.35, endScale: 2.1 + strength * 1.6, life: 0.48 });
     vfx.spawnSparks(wx, wy + 0.08, wz, {
-      count: Math.round(5 + strength * 8),
-      color: 0xdff7ff,
-      speed: 2.8 + strength * 2.5,
-      up: 2.6 + strength * 2.2,
-      life: 0.34,
-      scale: 0.75,
+      count: Math.round(6 + strength * 10),
+      color: 0xe6f8ff,
+      speed: 2.8 + strength * 2.8,
+      up: 2.9 + strength * 2.6,
+      life: 0.38,
+      scale: 0.8,
     });
-    if (strength > 0.65) {
+    if (strength > 0.6) {
       sound.playLand(strength * 9);
     } else {
       sound.playFootstep(false);
@@ -1911,8 +2083,12 @@ function readMoveInput() {
 const timer = new THREE.Timer();
 timer.connect(document);
 let accumulator = 0;
+const frameProf = { rafMs: 0, physMs: 0, enemyMs: 0, mapMs: 0, renderMs: 0, lastEnd: performance.now(), gapMs: 0 };
 
 renderer.setAnimationLoop(() => {
+  const _tRaf0 = performance.now();
+  frameProf.gapMs = _tRaf0 - frameProf.lastEnd;
+  let _tPhys = 0, _tEnemy = 0, _tMap = 0, _tRen = 0;
   timer.update();
   const realDt = Math.min(Math.max(timer.getDelta(), 0), 0.05);
   if (hitStopTimer > 0) {
@@ -1920,8 +2096,9 @@ renderer.setAnimationLoop(() => {
   }
   const dt = hitStopTimer > 0 ? realDt * 0.06 : realDt;
 
-  // Fixed 60 Hz physics step (paused while Home Screen, Settings modal, or KO ragdoll timer is active)
-  if (!inHomeScreen && !settingsOpen && koTimer <= 0) {
+  // Fixed 60 Hz physics step (paused while Home Screen, Settings modal, KO ragdoll, or Dev Free-Cam is active)
+  if (!inHomeScreen && !settingsOpen && koTimer <= 0 && !freeCam.enabled) {
+    const _tp0 = performance.now();
     accumulator += dt;
     while (accumulator >= FIXED_DT) {
       const inp = readMoveInput();
@@ -1934,7 +2111,8 @@ renderer.setAnimationLoop(() => {
         colliders,
         physicsEvents,
         currentWeapon,
-        activeMapId === 'samurai' ? samuraiMap.waterZones : []
+        activeMapId === 'samurai' ? samuraiMap.waterZones : [],
+        activeMapId === 'samurai' ? samuraiMap.getWaterTime() : 0
       );
 
       // Respawn if fallen off the floating blue slab
@@ -2086,6 +2264,8 @@ renderer.setAnimationLoop(() => {
       yaw: player.yaw,
       maxRunSpeed: PHYSICS_CONFIG.walkSpeed,
       bowDraw: bowState,
+      swimming: !!player.swimming,
+      inWater: !!player.inWater,
       guarding: isGuarding,
       parryActive: isParryActive,
     },
@@ -2099,7 +2279,7 @@ renderer.setAnimationLoop(() => {
         if (currentWeapon.isRanged) {
           // Mythical Astral Bow arrow volley firing at exact release frame!
           sound.playBowRelease(combo);
-          const aimVec = new THREE.Vector3();
+          const aimVec = _tmpVecA;
           if (fpMode) {
             camera.getWorldDirection(aimVec);
           } else {
@@ -2220,7 +2400,7 @@ renderer.setAnimationLoop(() => {
           wasStealth
         );
 
-        for (const h of [...hits, ...pvpHits]) {
+        const applyMeleeHit = (h) => {
           sound.playSwordHit();
           refreshAirCombat(player, currentWeapon);
           vfx.spawnInkSplash(h.x, h.y, h.z, h.finisher ? 18 : 10, 0x0b0e14);
@@ -2237,7 +2417,9 @@ renderer.setAnimationLoop(() => {
             hitStopTimer = 0.04;
             camState.trauma = Math.min(0.4, camState.trauma + 0.2);
           }
-        }
+        };
+        for (let i = 0; i < hits.length; i++) applyMeleeHit(hits[i]);
+        for (let i = 0; i < pvpHits.length; i++) applyMeleeHit(pvpHits[i]);
       },
     }
   );
@@ -2342,12 +2524,51 @@ renderer.setAnimationLoop(() => {
     },
   });
 
+  // Dev Free-Cam ghost flight step (realDt, unclipped!)
+  if (freeCam.enabled && !inHomeScreen && !settingsOpen) {
+    let fMove = 0;
+    let rMove = 0;
+    let uMove = 0;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) fMove += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) fMove -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) rMove += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) rMove -= 1;
+    if (keys.has('Space') || keys.has('KeyE')) uMove += 1;
+    if (keys.has('KeyC') || keys.has('KeyQ')) uMove -= 1;
+
+    const cp = Math.cos(freeCam.pitch);
+    const sp = Math.sin(freeCam.pitch);
+    const sy = Math.sin(freeCam.yaw);
+    const cy = Math.cos(freeCam.yaw);
+    const fwdX = -sy * cp;
+    const fwdY = sp;
+    const fwdZ = -cy * cp;
+    const rightX = cy;
+    const rightZ = -sy;
+
+    let vx = fwdX * fMove + rightX * rMove;
+    let vy = fwdY * fMove + uMove;
+    let vz = fwdZ * fMove + rightZ * rMove;
+    const vLen = Math.hypot(vx, vy, vz);
+    if (vLen > 0.001) {
+      const mult = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 2.6 : keys.has('AltLeft') ? 0.3 : 1.0;
+      const stepDist = ((freeCam.speed * mult) / vLen) * realDt;
+      freeCam.x += vx * stepDist;
+      freeCam.y += vy * stepDist;
+      freeCam.z += vz * stepDist;
+    }
+  }
+
   // Step Sentinel bots (sword + bow combat), animated water/waterfall & GTA sector streaming
+  const focusX = freeCam.enabled ? freeCam.x : rx;
+  const focusZ = freeCam.enabled ? freeCam.z : rz;
   let chunkBusy = false;
+  const _tm0 = performance.now();
+  const isMovingPlayer = !inHomeScreen && !freeCam.enabled && Math.hypot(player.vx, player.vz) > 0.35;
   if (activeMapId === 'samurai') {
-    chunkBusy = samuraiMap.update(realDt, rx, rz, !inHomeScreen);
+    chunkBusy = samuraiMap.update(realDt, focusX, focusZ, !inHomeScreen && !freeCam.enabled, freeCam.enabled, isMovingPlayer);
     const st = samuraiMap.getStreamProgress();
-    if (!shadersPrewarmed && !shadersPrewarming && st.corePending === 0) {
+    if (!shadersPrewarmed && !shadersPrewarming && st.corePending === 0 && enemySystem.isReady?.() && grassSystem.isReady?.()) {
       prewarmShaders();
     }
     if (pendingEnterGame && (shadersPrewarmed || performance.now() >= pendingEnterDeadline)) {
@@ -2360,53 +2581,63 @@ renderer.setAnimationLoop(() => {
   if (inHomeScreen) {
     updateHomeStreamUI();
   } else {
-    grassSystem.update(realDt, rx, ry, rz);
+    grassSystem.update(realDt, focusX, ry, focusZ);
   }
-  enemySystem.step(dt, player, isHidden, {
-    active: !inHomeScreen && !settingsOpen && koTimer <= 0,
-    onBotSwordStrike(bot) {
-      sound.playSwing(1);
-      const dx = player.x - bot.x;
-      const dz = player.z - bot.z;
-      const dl = Math.hypot(dx, dz) || 1;
-      vfx.spawnSparks(bot.x + (dx / dl) * 0.9, bot.y + 1.05, bot.z + (dz / dl) * 0.9, {
-        count: 8,
-        color: 0xff5a36,
-        speed: 4.5,
-        up: 2.0,
-        life: 0.24,
-      });
-      multiplayer.applyBotHit({
-        fromId: bot.id,
-        fromName: bot.name,
-        damage: 1.0,
-        knockbackX: (dx / dl) * 9.5,
-        knockbackY: 2.6,
-        knockbackZ: (dz / dl) * 9.5,
-        isHeavy: bot.style === 'hybrid',
-      });
+  _tMap = performance.now() - _tm0;
+  const _te0 = performance.now();
+  enemySystem.step(
+    dt,
+    player,
+    isHidden,
+    {
+      active: !inHomeScreen && !settingsOpen && koTimer <= 0,
+      onBotSwordStrike(bot) {
+        sound.playSwordSwing(1);
+        const dx = player.x - bot.x;
+        const dz = player.z - bot.z;
+        const dl = Math.hypot(dx, dz) || 1;
+        vfx.spawnSparks(bot.x + (dx / dl) * 0.9, bot.y + 1.05, bot.z + (dz / dl) * 0.9, {
+          count: 8,
+          color: 0xff5a36,
+          speed: 4.5,
+          up: 2.0,
+          life: 0.24,
+        });
+        multiplayer.applyBotHit({
+          fromId: bot.id,
+          fromName: bot.name,
+          damage: 1.0,
+          knockbackX: (dx / dl) * 9.5,
+          knockbackY: 2.6,
+          knockbackZ: (dz / dl) * 9.5,
+          isHeavy: bot.style === 'hybrid',
+        });
+      },
+      onBotShootArrow(bot, dx, dy, dz) {
+        sound.playBowRelease(1);
+        const hl = Math.hypot(dx, dz) || 1;
+        arrowSystem.spawnArrow({
+          x: bot.x + (dx / hl) * 0.65,
+          y: bot.y + 1.32,
+          z: bot.z + (dz / hl) * 0.65,
+          dirX: dx,
+          dirY: dy,
+          dirZ: dz,
+          speed: 32,
+          damage: 1.0,
+          knockback: 8.5,
+          color: 0xff6b35,
+          accentColor: 0xffe066,
+          enemyArrow: true,
+          shooterId: bot.id,
+          shooterName: bot.name,
+        });
+      },
     },
-    onBotShootArrow(bot, dx, dy, dz) {
-      sound.playBowRelease(1);
-      const hl = Math.hypot(dx, dz) || 1;
-      arrowSystem.spawnArrow({
-        x: bot.x + (dx / hl) * 0.65,
-        y: bot.y + 1.32,
-        z: bot.z + (dz / hl) * 0.65,
-        dirX: dx,
-        dirY: dy,
-        dirZ: dz,
-        speed: 32,
-        damage: 1.0,
-        knockback: 8.5,
-        color: 0xff6b35,
-        accentColor: 0xffe066,
-        enemyArrow: true,
-        shooterId: bot.id,
-        shooterName: bot.name,
-      });
-    },
-  });
+    focusX,
+    focusZ
+  );
+  _tEnemy = performance.now() - _te0;
   if (wallSplatToastTimer > 0) {
     wallSplatToastTimer = Math.max(0, wallSplatToastTimer - realDt);
   }
@@ -2427,7 +2658,9 @@ renderer.setAnimationLoop(() => {
 
   // Camera FOV zoom when pulling the Mythical Bow (or dash/wallrun widen)
   const baseFpFov = settings.fov || 78;
-  const targetFov = fpMode && !inHomeScreen
+  const targetFov = freeCam.enabled
+    ? 64
+    : fpMode && !inHomeScreen
     ? isDashing || isDashSlashing
       ? baseFpFov + 10
       : isWallRunning
@@ -2468,7 +2701,10 @@ renderer.setAnimationLoop(() => {
   });
 
   // Update live movement state pill
-  if (koTimer > 0) {
+  if (freeCam.enabled) {
+    elState.textContent = `FREECAM (${Math.round(freeCam.x)}, ${Math.round(freeCam.y)}, ${Math.round(freeCam.z)})`;
+    elState.style.color = '#ffe066';
+  } else if (koTimer > 0) {
     elState.textContent = 'ELIMINATED';
     elState.style.color = '#ff5a5f';
   } else if (arrowDeflectToastTimer > 0) {
@@ -2529,6 +2765,9 @@ renderer.setAnimationLoop(() => {
       elState.textContent = 'DEAD HANG';
       elState.style.color = '#ffd166';
     }
+  } else if (player.swimming) {
+    elState.textContent = 'SWIMMING';
+    elState.style.color = '#38e8ff';
   } else if (player.inWater && horizSpeed > 0.35) {
     elState.textContent = 'WADING';
     elState.style.color = '#47d8ff';
@@ -2552,14 +2791,19 @@ renderer.setAnimationLoop(() => {
     elState.style.color = '#c8dae6';
   }
 
-  // Animate beacons & practice targets
+  // Animate beacons & practice targets within 95m of active camera focus
   const nowSec = performance.now() * 0.001;
-  for (const b of beacons) {
+  for (let i = 0; i < beacons.length; i++) {
+    const b = beacons[i];
+    const bdx = focusX - b.x;
+    const bdz = focusZ - b.z;
+    if (bdx * bdx + bdz * bdz > 95 * 95) continue;
     b.tip.position.y = 2.58 + Math.sin(nowSec * 3.2 + b.id) * 0.09;
     const pulse = 1 + Math.sin(nowSec * 4.0 + b.id) * 0.08;
     b.ring.scale.set(pulse, pulse, 1);
   }
-  for (const t of targets) {
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
     if (t.cooldown > 0) {
       t.cooldown = Math.max(0, t.cooldown - dt);
       if (t.cooldown === 0) {
@@ -2567,6 +2811,9 @@ renderer.setAnimationLoop(() => {
         spawnDust(t.x, t.y, t.z, 6, 2.0);
       }
     } else {
+      const tdx = focusX - t.x;
+      const tdz = focusZ - t.z;
+      if (tdx * tdx + tdz * tdz > 95 * 95) continue;
       t.core.rotation.y += dt * 2.2;
       t.core.position.y = 1.28 + Math.sin(nowSec * 3.0 + t.x) * 0.07;
     }
@@ -2615,7 +2862,7 @@ renderer.setAnimationLoop(() => {
     }
   }
 
-  // Update camera (slow orbital diorama on Home Screen, 1st-person eye-rig, OR 3rd-person follow)
+  // Update camera (slow orbital diorama on Home Screen, Dev Free-Cam, 1st-person eye-rig, OR 3rd-person follow)
   if (inHomeScreen) {
     homeOrbitYaw += realDt * 0.14;
     pipeline.setEnabled(tiltEnabled);
@@ -2630,11 +2877,18 @@ renderer.setAnimationLoop(() => {
       camState.focus.z + Math.cos(homeOrbitYaw) * horizDist
     );
     camera.lookAt(camState.focus);
+  } else if (freeCam.enabled) {
+    character.root.visible = true;
+    fpView.setVisible(false);
+    elCrosshair.classList.add('hidden');
+    camera.position.set(freeCam.x, freeCam.y, freeCam.z);
+    camera.rotation.set(freeCam.pitch, freeCam.yaw, 0, 'YXZ');
   } else if (koTimer > 0) {
     // Watch own tumbling cannon-es physics ragdoll in 3rd-person death cam during 2.2s countdown
     const rp = localRagdollHandle?.getPelvisPos?.() || { x: rx, y: ry + 0.9, z: rz };
     pipeline.setEnabled(tiltEnabled);
-    camState.focus.lerp(new THREE.Vector3(rp.x, rp.y + 0.3, rp.z), 1 - Math.exp(-8 * realDt));
+    _tmpVecA.set(rp.x, rp.y + 0.3, rp.z);
+    camState.focus.lerp(_tmpVecA, 1 - Math.exp(-8 * realDt));
     const deathYaw = camState.yaw + (2.2 - koTimer) * 0.45;
     const horizDist = Math.cos(0.55) * 14.5;
     const vertDist = Math.sin(0.55) * 14.5;
@@ -2694,7 +2948,7 @@ renderer.setAnimationLoop(() => {
       shakeYaw = Math.cos(camState.shakeTime * 2.3) * 0.024 * shake;
     }
 
-    const eyePos = new THREE.Vector3(rx, ry + fpEyeHeight + bobOffset, rz);
+    const eyePos = _tmpVecA.set(rx, ry + fpEyeHeight + bobOffset, rz);
     resolveFpWallClearance(eyePos, 0.24);
 
     if (hangCamBlend > 0.015) {
@@ -2707,7 +2961,7 @@ renderer.setAnimationLoop(() => {
       const backDist = 2.75;
       const tanX = hangCamNz;
       const tanZ = -hangCamNx;
-      const hangPos = new THREE.Vector3(
+      const hangPos = _tmpVecB.set(
         rx + Math.sin(fpYaw) * backDist + tanX * 0.42,
         ry + 2.02 - Math.sin(fpPitch) * 0.95,
         rz + Math.cos(fpYaw) * backDist + tanZ * 0.42
@@ -2720,10 +2974,9 @@ renderer.setAnimationLoop(() => {
       }
       resolveFpWallClearance(hangPos, 0.28);
 
-      const finalPos = eyePos.clone().lerp(hangPos, hangCamBlend);
-      camera.position.copy(finalPos);
+      camera.position.copy(eyePos).lerp(hangPos, hangCamBlend);
 
-      const lookAnchor = new THREE.Vector3(
+      const lookAnchor = _tmpVecC.set(
         rx - hangCamNx * 0.45 - Math.sin(fpYaw) * 0.85,
         ry + 1.48 + Math.sin(fpPitch) * 1.25,
         rz - hangCamNz * 0.45 - Math.cos(fpYaw) * 0.85
@@ -2778,17 +3031,29 @@ renderer.setAnimationLoop(() => {
     camera.lookAt(camState.focus);
   }
 
-  // Keep directional shadow frustum texel-snapped & throttled (skips chunk mount frames to prevent hitch stacking)
-  shadowTick = (shadowTick + 1) % 6;
-  const shadowStride = inHomeScreen ? 6 : 3;
-  if (settings.shadows && !chunkBusy && shadowTick % shadowStride === 0) {
-    const texelStep = 48 / 768;
-    const sxSnap = Math.round(rx / texelStep) * texelStep;
-    const sySnap = Math.round(ry / texelStep) * texelStep;
-    const szSnap = Math.round(rz / texelStep) * texelStep;
-    sun.target.position.set(sxSnap, sySnap, szSnap);
-    sun.position.set(sxSnap + sunOffset.x, sySnap + sunOffset.y, szSnap + sunOffset.z);
-    renderer.shadowMap.needsUpdate = true;
+  // Keep directional shadow frustum texel-snapped & rate-limited while moving
+  // (avoids re-rendering 500+ shadow casters on every single frame at 60Hz when walking/sprinting!)
+  shadowTick = (shadowTick + 1) % 32;
+  if (shadowMinCooldown > 0) shadowMinCooldown--;
+  const animStride = perfStats.fps < 35 ? 14 : 10;
+  if (settings.shadows && !chunkBusy) {
+    const texelStep = 40 / 768;
+    const shX = freeCam.enabled ? freeCam.x : rx;
+    const shY = freeCam.enabled ? Math.min(ry, Math.max(0, freeCam.y - 6)) : ry;
+    const shZ = freeCam.enabled ? freeCam.z : rz;
+    const sxSnap = Math.round(shX / texelStep) * texelStep;
+    const sySnap = Math.round(shY / texelStep) * texelStep;
+    const szSnap = Math.round(shZ / texelStep) * texelStep;
+    const moved = sxSnap !== lastShadowSnapX || szSnap !== lastShadowSnapZ;
+    const timed = inHomeScreen ? shadowTick % 12 === 0 : shadowTick % animStride === 0;
+    if ((moved && shadowMinCooldown <= 0) || timed) {
+      lastShadowSnapX = sxSnap;
+      lastShadowSnapZ = szSnap;
+      shadowMinCooldown = freeCam.enabled ? 3 : 4;
+      sun.target.position.set(sxSnap, sySnap, szSnap);
+      sun.position.set(sxSnap + sunOffset.x, sySnap + sunOffset.y, szSnap + sunOffset.z);
+      renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   // Rolling FPS & adaptive resolution telemetry
@@ -2805,6 +3070,10 @@ renderer.setAnimationLoop(() => {
     perfStats.colliders = colliders.length;
     perfStats.pixelRatio = +currentPixelRatio.toFixed(2);
     if (activeMapId === 'samurai') {
+      if (ragdollCollidersDirty && !chunkBusy) {
+        ragdollCollidersDirty = false;
+        ragdollSystem.rebuildWorldColliders(colliders);
+      }
       const st = samuraiMap.getStreamProgress();
       perfStats.loadedChunks = st.loadedChunks;
       perfStats.totalChunks = st.totalChunks;
@@ -2821,7 +3090,15 @@ renderer.setAnimationLoop(() => {
     perfMaxMs = 0;
   }
 
+  const _tr0 = performance.now();
   pipeline.render();
+  _tRen = performance.now() - _tr0;
+  frameProf.renderMs = +_tRen.toFixed(1);
+  frameProf.mapMs = +_tMap.toFixed(1);
+  frameProf.enemyMs = +_tEnemy.toFixed(1);
+  frameProf.lastEnd = performance.now();
+  frameProf.rafMs = +(frameProf.lastEnd - _tRaf0).toFixed(1);
+  frameProf.gapMs = +frameProf.gapMs.toFixed(1);
 });
 
 // Expose hooks for automated inspection and debugging
@@ -2835,8 +3112,53 @@ Object.assign(window, {
     get perf() {
       return perfStats;
     },
+    get diagState() {
+      return {
+        shadersPrewarmed,
+        shadersPrewarming,
+        enemyReady: enemySystem.isReady?.(),
+        grassReady: grassSystem.isReady?.(),
+      };
+    },
+    frameProf,
     beacons,
     resetCourse,
     toggleTiltShift,
+    toggleFreeCam,
+    freeCam,
+    camState,
+    samuraiMap,
+    async exportMapGlb(download = true) {
+      if (activeMapId !== 'samurai') throw new Error('Switch to Samurai map before exporting');
+      samuraiMap.loadAllChunks();
+      for (let i = 0; i < 160; i++) {
+        const sp = samuraiMap.getStreamProgress();
+        if (sp.pending === 0 && sp.deferredAssets === 0) break;
+        samuraiMap.update(0.016, 0, 0, false, true);
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      const prevVis = samuraiMap.setAllChunksVisible(true);
+      samuraiMap.mapGroup.updateMatrixWorld(true);
+      const exporter = new GLTFExporter();
+      let buf;
+      samuraiMap.setWaterExportTint(true);
+      try {
+        buf = await exporter.parseAsync(samuraiMap.mapGroup, { binary: true, onlyVisible: false });
+      } finally {
+        samuraiMap.setWaterExportTint(false);
+        samuraiMap.restoreChunksVisible(prevVis);
+      }
+      if (download) {
+        const blob = new Blob([buf], { type: 'model/gltf-binary' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'SamuraiWorld_Map.glb';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      }
+      return buf.byteLength;
+    },
   },
 });

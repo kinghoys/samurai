@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { trimeshContainsPoint } from './meshCollider.js';
 
 /**
  * Manages luminous Mythical Bow arrows & range collision against walls, targets,
@@ -258,7 +259,16 @@ export function createArrowSystem(scene) {
         ? colliders.spatialGrid.query(a.x - 1.2, a.z - 1.2, a.x + 1.2, a.z + 1.2, nearbyArrowColliders)
         : colliders;
       for (const c of arrowHitList) {
-        if (
+        let hitWorld = false;
+        if (c.type === 'cylinder') {
+          if (a.y >= c.minY && a.y <= c.maxY) {
+            const dx = a.x - c.cx;
+            const dz = a.z - c.cz;
+            hitWorld = dx * dx + dz * dz <= c.radius * c.radius;
+          }
+        } else if (c.type === 'trimesh') {
+          hitWorld = trimeshContainsPoint(a.x, a.y, a.z, 0.08, c);
+        } else if (
           a.x >= c.minX &&
           a.x <= c.maxX &&
           a.y >= c.minY &&
@@ -266,6 +276,9 @@ export function createArrowSystem(scene) {
           a.z >= c.minZ &&
           a.z <= c.maxZ
         ) {
+          hitWorld = true;
+        }
+        if (hitWorld) {
           // Step back slightly so fletch sticks out cleanly
           a.x = prevX;
           a.y = prevY;
