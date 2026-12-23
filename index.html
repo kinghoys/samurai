@@ -23,6 +23,15 @@
               <span class="label">WEAPON</span>
               <button id="btn-weapon" class="weapon-btn" title="Switch Weapon (1 / 2 / 3)">[1] KATANA</button>
             </div>
+            <div class="pill stat-pill hp-pill">
+              <div class="hud-hp-top">
+                <span class="label">HP</span>
+                <span id="hud-hp-text" class="value hp-val">100</span>
+              </div>
+              <div class="hud-hp-track">
+                <div id="hud-hp-fill" class="hud-hp-fill" style="width: 100%"></div>
+              </div>
+            </div>
             <div class="pill stat-pill">
               <span class="label">STATE</span>
               <span id="state-value" class="value state-tag">READY</span>
@@ -38,6 +47,7 @@
           </div>
 
           <div class="hud-actions">
+            <button id="btn-hero" class="btn active" title="Shift Character Skin (X)">Hero: NINJA [X]</button>
             <button id="btn-multi" class="btn" title="Multiplayer Mode (P)">Multi: OFF [P]</button>
             <button id="btn-view" class="btn active" title="Toggle 1st / 3rd Person View (V)">View: 3RD [V]</button>
             <button id="btn-freecam" class="btn" title="Dev Free-Cam Cheat Mode (F9 / 0)">FreeCam [F9]</button>
@@ -105,12 +115,30 @@
         </div>
       </div>
 
+      <div id="sandbox-bar" class="sandbox-bar hidden">
+        <span class="sandbox-label">HERO:</span>
+        <button class="btn small-btn active" data-hero="ninja">Ninja</button>
+        <button class="btn small-btn" data-hero="lion_dance">Lion Dance</button>
+        <button class="btn small-btn" data-hero="hellfire">Hellfire</button>
+        <button class="btn small-btn" data-hero="warhammer_titan">Warhammer Titan</button>
+        <button class="btn small-btn" data-hero="mannequin">Mannequin</button>
+        <span class="sandbox-sep"></span>
+        <button id="btn-sandbox-anim" class="btn small-btn active" title="Toggle Pre-Made Mocap Clips vs Procedural Rig (U)">Anim: MOCAP [U]</button>
+        <button id="btn-sandbox-aggro" class="btn small-btn" title="Toggle Test Plane Enemy AI Combat (Z)">Bots: PATROL [Z]</button>
+        <span class="sandbox-label">SPAWN:</span>
+        <button class="btn small-btn" data-spawn-bot="mannequin">+ Mannequin</button>
+        <button class="btn small-btn" data-spawn-bot="lion_dance">+ Lion</button>
+        <button class="btn small-btn" data-spawn-bot="hellfire">+ Hellfire</button>
+        <button class="btn small-btn" data-spawn-bot="warhammer_titan">+ Titan</button>
+      </div>
+
       <div class="hud-bottom" id="hud-bottom">
         <div class="controls-bar">
           <span><kbd>WASD</kbd> Move</span>
           <span><kbd>Space</kbd> Jump / Climb</span>
           <span><kbd>Shift</kbd> Dash / Sprint</span>
           <span><kbd>C</kbd> Sneak / Prone</span>
+          <span><kbd>X</kbd> Shift Hero</span>
           <span><kbd>LMB</kbd> Hold Draw / Slash</span>
           <span><kbd>F</kbd> Parry / Block</span>
           <span><kbd>RMB</kbd> Cancel Bow / Orbit</span>
@@ -180,7 +208,8 @@
               <div class="home-group">
                 <span class="home-label">ARENA MAP</span>
                 <div class="seg-group" id="home-map-picks">
-                  <button class="seg-btn active" data-map="samurai">Samurai Shrine (New)</button>
+                  <button class="seg-btn active" data-map="samurai">Samurai Shrine</button>
+                  <button class="seg-btn" data-map="test_plane">Test Plane (Anim)</button>
                   <button class="seg-btn" data-map="greybox">Greybox Course</button>
                 </div>
               </div>
@@ -274,6 +303,7 @@
             <input id="srv-room-title" class="multi-input" type="text" maxlength="32" placeholder="Room Name (e.g. Shrine Duels)" />
             <select id="srv-map" class="multi-input srv-select">
               <option value="samurai">Samurai Shrine</option>
+              <option value="test_plane">Test Plane (Anim)</option>
               <option value="greybox">Greybox Course</option>
             </select>
             <button id="btn-srv-create" class="btn primary small-btn">+ Create Room</button>

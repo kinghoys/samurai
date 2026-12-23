@@ -1,0 +1,801 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 25914,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 63996,
+      "bufferView": 0,
+      "byteOffset": 51828
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 17727,
+      "bufferView": 0,
+      "byteOffset": 179820
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 11001,
+      "bufferView": 0,
+      "byteOffset": 215276
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 10641,
+      "bufferView": 0,
+      "byteOffset": 237280
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2598,
+      "bufferView": 0,
+      "byteOffset": 258564
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2994,
+      "bufferView": 0,
+      "byteOffset": 263760
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 14121,
+      "max": [
+        4.097138404846191,
+        9.284406661987305,
+        -13.02111530303955
+      ],
+      "min": [
+        -4.096752643585205,
+        1.6550650596618652,
+        -18.183012008666992
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 14121,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 14121,
+      "bufferView": 1,
+      "byteOffset": 20
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 40838,
+      "max": [
+        4.7761688232421875,
+        30.13582992553711,
+        18.368698120117188
+      ],
+      "min": [
+        -4.749770164489746,
+        2.730379104614258,
+        -18.882240295410156
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 40838,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 40838,
+      "bufferView": 2,
+      "byteOffset": 20
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 9495,
+      "max": [
+        4.618999481201172,
+        10.216708183288574,
+        17.068389892578125
+      ],
+      "min": [
+        -4.618589401245117,
+        1.2266311645507812,
+        -17.825519561767578
+      ],
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 9495,
+      "bufferView": 3,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 9495,
+      "bufferView": 3,
+      "byteOffset": 20
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 6333,
+      "max": [
+        4.530300140380859,
+        7.6189374923706055,
+        16.40085792541504
+      ],
+      "min": [
+        -4.5298919677734375,
+        -2.412184715270996,
+        -16.44144058227539
+      ],
+      "bufferView": 4,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 6333,
+      "bufferView": 4,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 6333,
+      "bufferView": 4,
+      "byteOffset": 20
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 6589,
+      "max": [
+        4.080605506896973,
+        8.958146095275879,
+        14.394707679748535
+      ],
+      "min": [
+        -4.080193996429443,
+        2.908597469329834,
+        -16.99467658996582
+      ],
+      "bufferView": 5,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 6589,
+      "bufferView": 5,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 6589,
+      "bufferView": 5,
+      "byteOffset": 20
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1386,
+      "max": [
+        4.393485069274902,
+        7.762995719909668,
+        14.213688850402832
+      ],
+      "min": [
+        -4.39307165145874,
+        -1.1989402770996094,
+        -17.223217010498047
+      ],
+      "bufferView": 6,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1386,
+      "bufferView": 6,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1386,
+      "bufferView": 6,
+      "byteOffset": 20
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 608,
+      "max": [
+        4.407926082611084,
+        24.07848358154297,
+        18.543516159057617
+      ],
+      "min": [
+        -4.3422980308532715,
+        5.514093399047852,
+        -11.469937324523926
+      ],
+      "bufferView": 7,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 608,
+      "bufferView": 7,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 608,
+      "bufferView": 7,
+      "byteOffset": 20
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 269748,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 269748,
+      "byteLength": 451872,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 721620,
+      "byteLength": 1306816,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 2028436,
+      "byteLength": 303840,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 2332276,
+      "byteLength": 202656,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 2534932,
+      "byteLength": 210848,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 2745780,
+      "byteLength": 44352,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 2790132,
+      "byteLength": 19456,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    },
+    {
+      "source": 4,
+      "sampler": 0
+    },
+    {
+      "source": 3,
+      "sampler": 0
+    },
+    {
+      "source": 5,
+      "sampler": 0
+    },
+    {
+      "source": 7,
+      "sampler": 0
+    },
+    {
+      "source": 6,
+      "sampler": 0
+    },
+    {
+      "source": 8,
+      "sampler": 0
+    },
+    {
+      "source": 10,
+      "sampler": 0
+    },
+    {
+      "source": 9,
+      "sampler": 0
+    },
+    {
+      "source": 11,
+      "sampler": 0
+    },
+    {
+      "source": 13,
+      "sampler": 0
+    },
+    {
+      "source": 12,
+      "sampler": 0
+    },
+    {
+      "source": 14,
+      "sampler": 0
+    },
+    {
+      "source": 16,
+      "sampler": 0
+    },
+    {
+      "source": 15,
+      "sampler": 0
+    },
+    {
+      "source": 17,
+      "sampler": 0
+    },
+    {
+      "source": 19,
+      "sampler": 0
+    },
+    {
+      "source": 18,
+      "sampler": 0
+    },
+    {
+      "source": 20,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "ship_pinnace_aft_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_aft_nor_gl_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_aft_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_aft_diff_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_aft_metal-ship_pinnace_aft_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_aft_arm_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_rigging_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_rigging_nor_gl_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_rigging_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_rigging_diff_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_rigging_metal-ship_pinnace_rigging_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_rigging_arm_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_details_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_details_nor_gl_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_details_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_details_diff_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_details_metal-ship_pinnace_details_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_details_arm_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_hull_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_hull_nor_gl_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_hull_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_hull_diff_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_hull_metal-ship_pinnace_hull_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_hull_arm_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_deck_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_deck_nor_gl_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_deck_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_deck_diff_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_deck_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_deck_arm_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_interior_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_interior_nor_gl_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_interior_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_interior_diff_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_interior_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_interior_arm_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_sails_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_sails_nor_gl_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_sails_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_sails_diff_2k.jpg"
+    },
+    {
+      "name": "ship_pinnace_sails_metal-ship_pinnace_sails_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ship_pinnace_sails_arm_2k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "ship_pinnace.bin",
+      "byteLength": 2809588
+    }
+  ],
+  "materials": [
+    {
+      "name": "ship_pinnace_aft",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "ship_pinnace_rigging",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 3
+        },
+        "metallicRoughnessTexture": {
+          "index": 5
+        }
+      },
+      "normalTexture": {
+        "index": 4
+      }
+    },
+    {
+      "name": "ship_pinnace_details",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 6
+        },
+        "metallicRoughnessTexture": {
+          "index": 8
+        }
+      },
+      "normalTexture": {
+        "index": 7
+      }
+    },
+    {
+      "name": "ship_pinnace_hull",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 9
+        },
+        "metallicRoughnessTexture": {
+          "index": 11
+        }
+      },
+      "normalTexture": {
+        "index": 10
+      }
+    },
+    {
+      "name": "ship_pinnace_deck",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 12
+        },
+        "metallicRoughnessTexture": {
+          "index": 14
+        }
+      },
+      "normalTexture": {
+        "index": 13
+      }
+    },
+    {
+      "name": "ship_pinnace_interior",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 15
+        },
+        "metallicRoughnessTexture": {
+          "index": 17
+        }
+      },
+      "normalTexture": {
+        "index": 16
+      }
+    },
+    {
+      "name": "ship_pinnace_sails",
+      "alphaMode": "MASK",
+      "alphaCutoff": 0.5,
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 18
+        },
+        "metallicRoughnessTexture": {
+          "index": 20
+        }
+      },
+      "normalTexture": {
+        "index": 19
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Plane.041",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 7,
+            "TEXCOORD_0": 8,
+            "NORMAL": 9
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Cylinder.042",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 10,
+            "TEXCOORD_0": 11,
+            "NORMAL": 12
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 1
+        }
+      ]
+    },
+    {
+      "name": "Plane.046",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 13,
+            "TEXCOORD_0": 14,
+            "NORMAL": 15
+          },
+          "mode": 4,
+          "material": 2,
+          "indices": 2
+        }
+      ]
+    },
+    {
+      "name": "Plane.498",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 16,
+            "TEXCOORD_0": 17,
+            "NORMAL": 18
+          },
+          "mode": 4,
+          "material": 3,
+          "indices": 3
+        }
+      ]
+    },
+    {
+      "name": "Plane.057",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 19,
+            "TEXCOORD_0": 20,
+            "NORMAL": 21
+          },
+          "mode": 4,
+          "material": 4,
+          "indices": 4
+        }
+      ]
+    },
+    {
+      "name": "Plane.043",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 22,
+            "TEXCOORD_0": 23,
+            "NORMAL": 24
+          },
+          "mode": 4,
+          "material": 5,
+          "indices": 5
+        }
+      ]
+    },
+    {
+      "name": "Plane.002",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 25,
+            "TEXCOORD_0": 26,
+            "NORMAL": 27
+          },
+          "mode": 4,
+          "material": 6,
+          "indices": 6
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "ship_pinnace_aft",
+      "mesh": 0
+    },
+    {
+      "name": "ship_pinnace_rigging",
+      "mesh": 1
+    },
+    {
+      "name": "ship_pinnace_details",
+      "mesh": 2
+    },
+    {
+      "name": "ship_pinnace_hull",
+      "mesh": 3
+    },
+    {
+      "name": "ship_pinnace_deck",
+      "mesh": 4
+    },
+    {
+      "name": "ship_pinnace_interior",
+      "mesh": 5
+    },
+    {
+      "name": "ship_pinnace_sails",
+      "mesh": 6
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    }
+  ],
+  "scene": 0
+}

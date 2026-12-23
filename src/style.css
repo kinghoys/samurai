@@ -94,6 +94,47 @@ body {
   color: #7ee8ff;
 }
 
+.hp-pill {
+  min-width: 96px;
+}
+
+.hud-hp-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.hud-hp-top .hp-val {
+  font-size: 13px;
+  color: #5cf2b8;
+}
+
+.hud-hp-track {
+  width: 100%;
+  height: 5px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.hud-hp-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3be898, #6ef6ff);
+  transition: width 0.14s ease, background 0.18s ease;
+}
+
+.hud-hp-fill.hp-mid {
+  background: linear-gradient(90deg, #f59e0b, #ffd166);
+}
+
+.hud-hp-fill.hp-low {
+  background: linear-gradient(90deg, #ef4444, #ff6b6b);
+}
+
 .weapon-btn {
   pointer-events: auto;
   cursor: pointer;
@@ -1192,4 +1233,44 @@ kbd {
   border-radius: 999px;
   background: linear-gradient(90deg, #38e8ff, #4ce88a);
   transition: width 0.14s ease-out;
+}
+
+.sandbox-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(11, 20, 30, 0.88);
+  border: 1px solid rgba(56, 232, 255, 0.35);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  max-width: 97vw;
+  overflow-x: auto;
+}
+
+.sandbox-bar.hidden {
+  display: none;
+}
+
+.sandbox-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #8fdfff;
+  margin-left: 2px;
+}
+
+.sandbox-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.18);
+  margin: 0 4px;
 }

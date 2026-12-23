@@ -566,17 +566,23 @@ export function trimeshContainsPoint(x, y, z, radius, tm) {
     return false;
   }
   const cs = tm.cellSize;
-  const gx = Math.floor(x / cs);
-  const gz = Math.floor(z / cs);
-  const list = tm.cells.get(((gx + 2048) << 12) + (gz + 2048));
-  if (!list) return false;
+  const minGx = Math.floor((x - radius) / cs);
+  const maxGx = Math.floor((x + radius) / cs);
+  const minGz = Math.floor((z - radius) / cs);
+  const maxGz = Math.floor((z + radius) / cs);
   const tris = tm.tris;
   const r2 = radius * radius;
-  for (let i = 0; i < list.length; i++) {
-    const b = list[i] * 12;
-    closestPointOnTri(x, y, z, tris, b, _cpOut);
-    const dx = x - _cpOut[0], dy = y - _cpOut[1], dz = z - _cpOut[2];
-    if (dx * dx + dy * dy + dz * dz <= r2) return true;
+  for (let gx = minGx; gx <= maxGx; gx++) {
+    for (let gz = minGz; gz <= maxGz; gz++) {
+      const list = tm.cells.get(((gx + 2048) << 12) + (gz + 2048));
+      if (!list) continue;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i] * 12;
+        closestPointOnTri(x, y, z, tris, b, _cpOut);
+        const dx = x - _cpOut[0], dy = y - _cpOut[1], dz = z - _cpOut[2];
+        if (dx * dx + dy * dy + dz * dz <= r2) return true;
+      }
+    }
   }
   return false;
 }

@@ -389,7 +389,7 @@ export function createGrassSystem(scene) {
       tallMat,
       (p) => p.type === 'tall',
       (patch, perVariant) => {
-        const count = 32;
+        const count = 20;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = Math.pow(Math.random(), 0.56);
@@ -442,7 +442,7 @@ export function createGrassSystem(scene) {
       lowBushMat,
       (p) => p.type === 'low',
       (patch, perVariant) => {
-        const count = 48;
+        const count = 28;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = Math.pow(Math.random(), 0.58);
@@ -487,7 +487,7 @@ export function createGrassSystem(scene) {
       lowMat,
       (p) => p.type === 'low',
       (patch, perVariant) => {
-        const count = 24;
+        const count = 14;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = Math.pow(Math.random(), 0.58);
@@ -537,7 +537,7 @@ export function createGrassSystem(scene) {
       bermudaMat,
       () => true,
       (patch, perVariant) => {
-        const count = patch.type === 'tall' ? 20 : 18;
+        const count = patch.type === 'tall' ? 12 : 10;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const radFrac = 0.2 + Math.pow(Math.random(), 0.72) * 0.80;
@@ -599,7 +599,7 @@ export function createGrassSystem(scene) {
         const zg = samuraiGrassZones[i];
         const dx = playerX - zg.cx;
         const dz = playerZ - zg.cz;
-        zg.group.visible = dx * dx + dz * dz <= 68 * 68;
+        zg.group.visible = dx * dx + dz * dz <= 48 * 48;
       }
     }
   }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WEAPONS } from './weapons.js';
 import { buildDownloadedWeaponMesh, buildMythicalBow, ensureWeaponModel, onWeaponModelReady } from './weaponModels.js';
 import { trimeshContainsPoint } from './meshCollider.js';
+import { buildFbxRigInstance, preloadFbxCharacter } from './fbxCharacters.js';
 
 const ENEMY_MELEE_POOL = ['katana', 'twin', 'odachi', 'estoc', 'axe', 'hammer', 'saber', 'mace'];
 
@@ -61,13 +62,23 @@ export function createEnemySystem(scene, colliders) {
       { id: 'sam-36', name: 'NW Mountain Captain', style: 'sword', x: -90.0, y: 0.055, z: -148.0, patrolAxis: 'z', patrolSpan: 3.4 },
       { id: 'sam-37', name: 'NE Ridge Bow Sentinel', style: 'bow', x: 82.0, y: 0.055, z: -148.0, patrolAxis: 'z', patrolSpan: 3.0 },
     ],
+    test_plane: [
+      { id: 'tp-ronin', name: 'Ronin Guard (Default)', style: 'sword', modelVariant: 'ninja', x: -6.5, y: 0.0, z: 0.0, patrolAxis: 'z', patrolSpan: 2.6 },
+      { id: 'tp-manneq', name: 'Pre-Rigged Mannequin (Mocap)', style: 'sword', modelVariant: 'mannequin', x: 3.5, y: 0.0, z: -1.5, patrolAxis: 'z', patrolSpan: 2.4 },
+      { id: 'tp-archer', name: 'Sentinel Archer (Default)', style: 'bow', modelVariant: 'ninja', x: 8.5, y: 0.0, z: -4.0, patrolAxis: 'x', patrolSpan: 2.4 },
+      { id: 'tp-lion', name: 'Lion Dance Grandmaster', style: 'sword', modelVariant: 'lion_dance', x: -1.5, y: 0.0, z: -10.5, patrolAxis: 'x', patrolSpan: 3.2 },
+      { id: 'tp-hellfire', name: 'Hellfire Power Armor', style: 'hybrid', modelVariant: 'hellfire', x: -9.5, y: 0.0, z: -15.5, patrolAxis: 'z', patrolSpan: 3.0 },
+      { id: 'tp-titan', name: 'Warhammer Titan Boss', style: 'sword', forceWeaponId: 'hammer', modelVariant: 'warhammer_titan', x: 11.5, y: 0.0, z: -19.5, patrolAxis: 'x', patrolSpan: 3.6, hp: 14 },
+    ],
   };
 
   const MAP_BOUNDS = {
     greybox: { minX: -28, maxX: 28, minZ: -28, maxZ: 28 },
     samurai: { minX: -238, maxX: 320, minZ: -220, maxZ: 198 },
+    test_plane: { minX: -96, maxX: 96, minZ: -96, maxZ: 96 },
   };
   let activeMapId = 'samurai';
+  let testAggroEnabled = false;
 
   // Shared PBR bot armor & weapon materials/geometries (fast instanced-friendly low draw-call footprint)
   const armorMat = new THREE.MeshStandardMaterial({ color: 0x242a34, roughness: 0.42, metalness: 0.52 });
@@ -209,20 +220,22 @@ export function createEnemySystem(scene, colliders) {
   function buildBotMesh(s) {
     const group = new THREE.Group();
     group.position.set(s.x, s.y, s.z);
+    const capsuleGroup = new THREE.Group();
+    group.add(capsuleGroup);
 
-    const wId = pickRandomWeaponId(s.style);
+    const wId = s.forceWeaponId || pickRandomWeaponId(s.style);
     const wSpec = WEAPONS[wId] || WEAPONS.katana;
 
     const bodyMat = s.style === 'hybrid' ? masterArmorMat : s.style === 'bow' ? archerArmorMat : armorMat;
     const torso = new THREE.Mesh(torsoGeom, bodyMat);
     torso.position.y = 0.96;
     torso.castShadow = true;
-    group.add(torso);
+    capsuleGroup.add(torso);
 
     const head = new THREE.Mesh(headGeom, trimMat);
     head.position.y = 1.46;
-    head.castShadow = true;
-    group.add(head);
+    head.castShadow = false;
+    capsuleGroup.add(head);
 
     const eCoreMat = coreMat.clone();
     if (s.style === 'bow') eCoreMat.emissive.setHex(0x22d3ee);
@@ -230,36 +243,32 @@ export function createEnemySystem(scene, colliders) {
     else eCoreMat.emissive.setHex(wSpec.edgeColor || 0xff3314);
     const visor = new THREE.Mesh(visorGeom, eCoreMat);
     visor.position.set(0, 1.46, 0.12);
-    group.add(visor);
+    capsuleGroup.add(visor);
 
     const shL = new THREE.Mesh(shoulderGeom, trimMat);
     shL.position.set(-0.27, 1.18, 0);
-    shL.castShadow = true;
     const shR = new THREE.Mesh(shoulderGeom, trimMat);
     shR.position.set(0.27, 1.18, 0);
-    shR.castShadow = true;
-    group.add(shL, shR);
+    capsuleGroup.add(shL, shR);
 
     const legL = new THREE.Mesh(legGeom, bodyMat);
     legL.position.set(-0.11, 0.34, 0);
-    legL.castShadow = true;
     const legR = new THREE.Mesh(legGeom, bodyMat);
     legR.position.set(0.11, 0.34, 0);
-    legR.castShadow = true;
-    group.add(legL, legR);
+    capsuleGroup.add(legL, legR);
 
     // Samurai Armor Accents: Kabuto crest / Jimgasa war-hat, kusazuri waist belt, quiver & scabbard
     const belt = new THREE.Mesh(beltGeom, s.style === 'hybrid' ? kabutoGoldMat : trimMat);
     belt.position.y = 0.68;
-    group.add(belt);
+    capsuleGroup.add(belt);
     if (s.style === 'bow') {
       const hat = new THREE.Mesh(jimgasaGeom, jimgasaMat);
       hat.position.y = 1.62;
-      group.add(hat);
+      capsuleGroup.add(hat);
       const quiver = new THREE.Mesh(quiverGeom, bowWoodMat);
       quiver.position.set(-0.12, 1.02, -0.18);
       quiver.rotation.z = 0.38;
-      group.add(quiver);
+      capsuleGroup.add(quiver);
     } else {
       const helmBrim = new THREE.Mesh(kabutoBrimGeom, bodyMat);
       helmBrim.position.set(0, 1.49, -0.02);
@@ -273,7 +282,7 @@ export function createEnemySystem(scene, colliders) {
       const saya = new THREE.Mesh(sayaGeom, hiltMat);
       saya.position.set(0.22, 0.72, -0.04);
       saya.rotation.set(1.15, 0, -0.12);
-      group.add(helmBrim, hornL, hornR, saya);
+      capsuleGroup.add(helmBrim, hornL, hornR, saya);
     }
 
     // Diegetic overhead HP bar (hidden cleanly at full HP, shown when damaged)
@@ -299,7 +308,7 @@ export function createEnemySystem(scene, colliders) {
     swordGroup.position.set(0, -0.4, 0.08);
     swordGroup.visible = s.style === 'sword' || s.style === 'hybrid';
     rArmPivot.add(swordGroup);
-    group.add(rArmPivot);
+    capsuleGroup.add(rArmPivot);
 
     // Left Arm + Yumi/Golden Bow (+ optional offhand Twin Dagger!)
     const lArmPivot = new THREE.Group();
@@ -324,7 +333,7 @@ export function createEnemySystem(scene, colliders) {
     bowGroup.add(bowArc, bowArrow);
     bowGroup.visible = s.style === 'bow' || s.style === 'hybrid';
     lArmPivot.add(bowGroup);
-    group.add(lArmPivot);
+    capsuleGroup.add(lArmPivot);
 
     const splatRingMat = new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
     const splatRing = new THREE.Mesh(ringGeom, splatRingMat);
@@ -334,6 +343,9 @@ export function createEnemySystem(scene, colliders) {
 
     const handle = {
       group,
+      capsuleGroup,
+      fbxRig: null,
+      _disposed: false,
       torso,
       legL,
       legR,
@@ -360,46 +372,66 @@ export function createEnemySystem(scene, colliders) {
       handle._weaponMeshMounted = true;
     }
 
+    if (s.modelVariant && s.modelVariant !== 'ninja') {
+      preloadFbxCharacter(s.modelVariant).then((proto) => {
+        if (!proto || handle._disposed) return;
+        const rig = buildFbxRigInstance(s.modelVariant, proto, { isEnemy: true });
+        rig.setWeapon(wSpec);
+        group.add(rig.root);
+        capsuleGroup.visible = false;
+        hpBarGroup.position.y = rig.desiredH + 0.36;
+        splatRing.position.y = rig.desiredH * 0.85;
+        handle.fbxRig = rig;
+      }).catch(() => {});
+    }
+
     enemyGroup.add(group);
     return handle;
   }
 
+  function spawnEnemyRecord(s) {
+    const visuals = buildBotMesh(s);
+    const maxHp = s.hp || (s.style === 'hybrid' ? 4 : 3);
+    Object.assign(visuals, {
+      id: s.id,
+      name: s.name,
+      style: s.style,
+      spawn: { ...s },
+      x: s.x,
+      y: s.y,
+      z: s.z,
+      vx: 0,
+      vz: 0,
+      yaw: 0,
+      hp: maxHp,
+      maxHp,
+      radius: s.modelVariant === 'warhammer_titan' ? 0.95 : 0.42,
+      staggerTimer: 0,
+      splatted: false,
+      alerted: false,
+      flashTimer: 0,
+      respawnTimer: 0,
+      attackCooldown: 0.6 + Math.random() * 0.6,
+      meleeWindup: 0,
+      meleeSwing: 0,
+      meleeHitDealt: false,
+      bowDraw: 0,
+      activeWeapon: s.style === 'bow' ? 'bow' : 'sword',
+      patrolPhase: Math.random() * Math.PI * 2,
+    });
+    enemies.push(visuals);
+    return visuals;
+  }
+
   function rebuildEnemiesForMap(mapId) {
+    for (const e of enemies) e._disposed = true;
     while (enemyGroup.children.length) {
       enemyGroup.remove(enemyGroup.children[0]);
     }
     enemies.length = 0;
     const list = MAP_SPECS[mapId] || MAP_SPECS.greybox;
     for (const s of list) {
-      const visuals = buildBotMesh(s);
-      Object.assign(visuals, {
-        id: s.id,
-        name: s.name,
-        style: s.style,
-        spawn: { ...s },
-        x: s.x,
-        y: s.y,
-        z: s.z,
-        vx: 0,
-        vz: 0,
-        yaw: 0,
-        hp: s.style === 'hybrid' ? 4 : 3,
-        maxHp: s.style === 'hybrid' ? 4 : 3,
-        radius: 0.42,
-        staggerTimer: 0,
-        splatted: false,
-        alerted: false,
-        flashTimer: 0,
-        respawnTimer: 0,
-        attackCooldown: 0.6 + Math.random() * 0.6,
-        meleeWindup: 0,
-        meleeSwing: 0,
-        meleeHitDealt: false,
-        bowDraw: 0,
-        activeWeapon: s.style === 'bow' ? 'bow' : 'sword',
-        patrolPhase: Math.random() * Math.PI * 2,
-      });
-      enemies.push(visuals);
+      spawnEnemyRecord(s);
     }
   }
   rebuildEnemiesForMap(activeMapId);
@@ -514,12 +546,12 @@ export function createEnemySystem(scene, colliders) {
       const pdx = player.x - e.x;
       const pdz = player.z - e.z;
       const pDistSq = pdx * pdx + pdz * pdz;
-      if (fDistSq > 70 * 70) {
+      if (fDistSq > 58 * 58) {
         e.group.visible = false;
         continue;
       }
       e.group.visible = true;
-      if (pDistSq > 80 * 80) continue;
+      if (pDistSq > 68 * 68) continue;
 
       if (e.flashTimer > 0) {
         e.flashTimer = Math.max(0, e.flashTimer - dt);
@@ -581,7 +613,8 @@ export function createEnemySystem(scene, colliders) {
         const dy = (player.y + 0.95) - (e.y + 1.25);
         const dist = Math.hypot(dx, dz) || 0.001;
         const sightRange = e.style === 'sword' ? 14.0 : 21.0;
-        const canSee = !isPlayerHidden && dist < sightRange && Math.abs(player.y - e.y) < 5.5;
+        const allowAggro = activeMapId !== 'test_plane' || testAggroEnabled;
+        const canSee = allowAggro && !isPlayerHidden && dist < sightRange && Math.abs(player.y - e.y) < 5.5;
         e.alerted = canSee;
 
         if (canSee) {
@@ -707,28 +740,47 @@ export function createEnemySystem(scene, colliders) {
         }
       }
 
-      // Crisp articulated Sentinel mannequin animation
+      // Crisp articulated Sentinel mannequin or rigged FBX animation
       e.group.position.set(e.x, e.y, e.z);
       e.group.rotation.y = e.yaw;
-      const walkSwing = moveSpeedVisual > 0.05 ? Math.sin(now * 9.5 + e.spawn.x) * 0.45 * moveSpeedVisual : 0;
-      e.torso.rotation.x = e.splatted ? -0.32 : moveSpeedVisual * 0.12;
-      e.legL.rotation.x = walkSwing;
-      e.legR.rotation.x = -walkSwing;
-
-      if (e.meleeWindup > 0) {
-        const wProg = 1 - e.meleeWindup / (0.38 / Math.max(0.75, spdMult));
-        e.rArmPivot.rotation.set(-2.25 * wProg - 0.3, 0, -0.35);
-        if (e.weaponId === 'twin') e.lArmPivot.rotation.set(-1.8 * wProg - 0.25, 0, 0.32);
-      } else if (e.meleeSwing > 0) {
-        const sProg = 1 - e.meleeSwing / (0.24 / Math.min(1.25, spdMult));
-        e.rArmPivot.rotation.set(-2.35 + sProg * 3.15, 0.35 * sProg, -0.2);
-        if (e.weaponId === 'twin') e.lArmPivot.rotation.set(-1.95 + sProg * 2.8, -0.3 * sProg, 0.2);
+      if (e.fbxRig) {
+        if (e.meleeSwing > 0 && !e._fbxSwung) {
+          e._fbxSwung = true;
+          e.fbxRig.triggerSwing(e.weaponSpec?.style || 'sword', 1, 0.28 / Math.min(1.25, spdMult), 1.0);
+        } else if (e.meleeSwing <= 0) {
+          e._fbxSwung = false;
+        }
+        e.fbxRig.update(dt, {
+          horizSpeed: moveSpeedVisual * 5.2,
+          maxRunSpeed: 5.5,
+          grounded: true,
+          dashing: moveSpeedVisual > 0.85,
+          stance: 'stand',
+          mode: 'ground',
+          bowDraw: e.bowDraw > 0 ? { drawing: true, charge: Math.min(1, 1 - e.bowDraw / 0.72) } : null,
+          guarding: e.meleeWindup > 0,
+        });
       } else {
-        e.rArmPivot.rotation.set(-0.58 - walkSwing * 0.35, 0.14, -0.20);
-        if (e.bowDraw > 0) {
-          e.lArmPivot.rotation.set(-1.42, -0.2, 0.12);
+        const walkSwing = moveSpeedVisual > 0.05 ? Math.sin(now * 9.5 + e.spawn.x) * 0.45 * moveSpeedVisual : 0;
+        e.torso.rotation.x = e.splatted ? -0.32 : moveSpeedVisual * 0.12;
+        e.legL.rotation.x = walkSwing;
+        e.legR.rotation.x = -walkSwing;
+
+        if (e.meleeWindup > 0) {
+          const wProg = 1 - e.meleeWindup / (0.38 / Math.max(0.75, spdMult));
+          e.rArmPivot.rotation.set(-2.25 * wProg - 0.3, 0, -0.35);
+          if (e.weaponId === 'twin') e.lArmPivot.rotation.set(-1.8 * wProg - 0.25, 0, 0.32);
+        } else if (e.meleeSwing > 0) {
+          const sProg = 1 - e.meleeSwing / (0.24 / Math.min(1.25, spdMult));
+          e.rArmPivot.rotation.set(-2.35 + sProg * 3.15, 0.35 * sProg, -0.2);
+          if (e.weaponId === 'twin') e.lArmPivot.rotation.set(-1.95 + sProg * 2.8, -0.3 * sProg, 0.2);
         } else {
-          e.lArmPivot.rotation.set(-0.2 + walkSwing * 0.4, 0, 0.15);
+          e.rArmPivot.rotation.set(-0.58 - walkSwing * 0.35, 0.14, -0.20);
+          if (e.bowDraw > 0) {
+            e.lArmPivot.rotation.set(-1.42, -0.2, 0.12);
+          } else {
+            e.lArmPivot.rotation.set(-0.2 + walkSwing * 0.4, 0, 0.15);
+          }
         }
       }
 
@@ -810,8 +862,29 @@ export function createEnemySystem(scene, colliders) {
   }
 
   function setActiveMap(mapId) {
-    activeMapId = mapId === 'samurai' ? 'samurai' : 'greybox';
+    activeMapId = mapId === 'samurai' ? 'samurai' : mapId === 'test_plane' ? 'test_plane' : 'greybox';
     rebuildEnemiesForMap(activeMapId);
+  }
+
+  function setTestAggro(v) {
+    testAggroEnabled = !!v;
+  }
+
+  function spawnTestEnemy(modelVariant = 'ninja', style = 'sword', x = 0, z = -4) {
+    const id = `tp-custom-${Date.now()}-${Math.floor(Math.random() * 999)}`;
+    return spawnEnemyRecord({
+      id,
+      name: `${modelVariant} Bot`,
+      style,
+      modelVariant,
+      forceWeaponId: modelVariant === 'warhammer_titan' ? 'hammer' : undefined,
+      x,
+      y: 0,
+      z,
+      patrolAxis: 'x',
+      patrolSpan: 2.8,
+      hp: modelVariant === 'warhammer_titan' ? 12 : 4,
+    });
   }
 
   function setPrewarmVisible(active) {
@@ -833,6 +906,9 @@ export function createEnemySystem(scene, colliders) {
     setEnabled,
     setActiveMap,
     setPrewarmVisible,
+    setTestAggro,
+    getTestAggro: () => testAggroEnabled,
+    spawnTestEnemy,
     isReady: () => true,
     getDiag: () => ({
       settled: 1,

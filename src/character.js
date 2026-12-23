@@ -5,6 +5,7 @@ import {
   onWeaponModelReady,
   preloadWeaponModels,
 } from './weaponModels.js';
+import { buildFbxRigInstance, getCharacterVariantInfo, preloadFbxCharacter } from './fbxCharacters.js';
 
 /**
  * Procedural articulated robotic mannequin runner (~1.75 units tall)
@@ -219,6 +220,49 @@ export function createCharacter() {
   bladeTipMarker.position.set(0, 0, 0.94);
   swordGroup.add(bladeTipMarker);
 
+  // Variant FBX Rig Cache (Shadow Ninja default + Lion Dance, Hellfire Power Armor, Warhammer Titan)
+  let activeVariantId = 'ninja';
+  let activeFbxRig = null;
+  const fbxRigs = new Map();
+
+  function applyVariantVisibility() {
+    const isNinja = activeVariantId === 'ninja';
+    let mounted = null;
+    for (const [id, rigInst] of fbxRigs.entries()) {
+      const show = !isNinja && id === activeVariantId;
+      rigInst.root.visible = show;
+      if (show) mounted = rigInst;
+    }
+    activeFbxRig = mounted;
+    scaleGroup.visible = !activeFbxRig;
+    if (activeFbxRig) {
+      slashArc.visible = false;
+      activeFbxRig.setWeapon(currentWeapon);
+    }
+  }
+
+  function setVariant(variantId = 'ninja') {
+    const info = getCharacterVariantInfo(variantId);
+    activeVariantId = info.id;
+    applyVariantVisibility();
+    if (activeVariantId === 'ninja' || fbxRigs.has(activeVariantId)) {
+      return Promise.resolve(info);
+    }
+    const targetId = activeVariantId;
+    return preloadFbxCharacter(targetId).then((proto) => {
+      if (!proto || fbxRigs.has(targetId)) {
+        applyVariantVisibility();
+        return info;
+      }
+      const inst = buildFbxRigInstance(targetId, proto, { targetHeight: info.playerHeight, isEnemy: false });
+      inst.root.visible = false;
+      root.add(inst.root);
+      fbxRigs.set(targetId, inst);
+      applyVariantVisibility();
+      return info;
+    });
+  }
+
   handSocket.add(swordGroup);
 
   // Off-hand left dagger for Twin Daggers weapon profile
@@ -307,6 +351,7 @@ export function createCharacter() {
     currentDashTrailColor = weapon.dashTrailColor;
     currentSwingSpeedMult = weapon.swingSpeedMult || 1.0;
     refreshWeaponVisuals();
+    activeFbxRig?.setWeapon(weapon);
   }
 
   function toggleSheathe() {
@@ -357,42 +402,6 @@ export function createCharacter() {
       swing.combo = 6;
       swing.duration = 0.24 / currentSwingSpeedMult;
       slashMat.color.setHex(currentTrailColor);
-    } else if (swimming) {
-      const moving = horizSpeed > 0.35;
-      runPhase += dt * (moving ? 8.8 : 3.2);
-      const sw = Math.sin(runPhase);
-      const cw = Math.cos(runPhase);
-      if (moving) {
-        pelvisY = 0.88 + cw * 0.04;
-        pelvisPitch = 0.88;
-        torsoPitch = -0.15;
-        torsoYaw = sw * 0.22;
-        headPitch = -0.68;
-        lHipX = 0.22 + sw * 0.42;
-        rHipX = 0.22 - sw * 0.42;
-        lKneeX = 0.38 + Math.max(0, -sw) * 0.45;
-        rKneeX = 0.38 + Math.max(0, sw) * 0.45;
-        lShoX = -1.65 - sw * 0.95;
-        lShoZ = 0.34;
-        lElbX = -0.55;
-        rShoX = -1.65 + sw * 0.95;
-        rShoZ = -0.34;
-        rElbX = -0.55;
-      } else {
-        pelvisY = 0.86 + sw * 0.05;
-        torsoPitch = 0.14;
-        headPitch = -0.12;
-        lHipX = -0.25 + sw * 0.32;
-        rHipX = -0.25 - sw * 0.32;
-        lKneeX = 0.55;
-        rKneeX = 0.55;
-        lShoX = -0.55 + cw * 0.35;
-        lShoZ = 0.52 + sw * 0.28;
-        lElbX = -0.65;
-        rShoX = -0.55 - cw * 0.35;
-        rShoZ = -0.52 - sw * 0.28;
-        rElbX = -0.65;
-      }
     } else if (!grounded) {
       swing.combo = 4;
       swing.duration = 0.30 / currentSwingSpeedMult;
@@ -403,6 +412,7 @@ export function createCharacter() {
       slashMat.color.setHex(currentTrailColor);
     }
     swing.comboResetTimer = 0.52;
+    activeFbxRig?.triggerSwing(currentStyle, swing.combo, swing.duration, currentSwingSpeedMult);
 
     if (onSwingStart) onSwingStart(swing.combo);
   }
@@ -431,18 +441,22 @@ export function createCharacter() {
   function triggerLandSquash(impact = 1.0) {
     squash = Math.min(0.24, 0.12 + impact * 0.08);
     squashVel = 0;
+    activeFbxRig?.triggerLandSquash(impact);
   }
 
   function triggerJumpStretch() {
     squash = -0.16;
     squashVel = 0;
+    activeFbxRig?.triggerJumpStretch();
   }
 
   function getBladeBaseWorldPos(target = new THREE.Vector3()) {
+    if (activeFbxRig) return activeFbxRig.getBladeBaseWorldPos(target);
     return bladeBaseMarker.getWorldPosition(target);
   }
 
   function getBladeTipWorldPos(target = new THREE.Vector3()) {
+    if (activeFbxRig) return activeFbxRig.getBladeTipWorldPos(target);
     return bladeTipMarker.getWorldPosition(target);
   }
 
@@ -522,6 +536,11 @@ export function createCharacter() {
     while (diff < -Math.PI) diff += Math.PI * 2;
     const rotRate = mode === 'hang' || mode === 'climb' ? 28 : 18;
     root.rotation.y += diff * (1 - Math.exp(-rotRate * dt));
+
+    if (activeFbxRig) {
+      activeFbxRig.update(dt, state, callbacks);
+      return;
+    }
 
     // Squash & stretch spring
     const k = 190;
@@ -1061,45 +1080,47 @@ export function createCharacter() {
 
       if (drawing) {
         leftBowInstance.userData.setDraw(charge, true);
-        // Side-on balanced archer stance (layers cleanly over crouch/run/air legs!)
-        torsoYaw = -0.82;
-        headYaw = 0.76;
-        headPitch = -0.05;
+        // Side-on balanced archer stance: left shoulder aims straight along world +Z target line
+        torsoYaw = -0.68;
+        headYaw = 0.64;
+        headPitch = -0.04;
 
-        // Bow arm extends straight forward aiming at target
+        // Bow arm extends straight forward aiming at target (Rz=+0.68 compensates torsoYaw=-0.68 in XYZ Euler!)
         lShoX = -1.52;
-        lShoZ = 0.10;
-        lShoY = 0.24;
-        lElbX = -0.05;
+        lShoZ = 0.68;
+        lShoY = 0.0;
+        lElbX = -0.06;
         lHandRotX = 1.54;
-        lHandRotZ = -0.18;
+        lHandRotY = 0.12;
+        lHandRotZ = 0.0;
 
-        // Draw arm starts forward on string rest (charge=0) and pulls cleanly back to cheek (charge=1)
-        rShoX = THREE.MathUtils.lerp(-1.46, -1.32, charge);
-        rShoZ = THREE.MathUtils.lerp(0.16, -0.58, charge);
-        rShoY = THREE.MathUtils.lerp(0.28, -0.35, charge);
-        rElbX = THREE.MathUtils.lerp(-0.22, -1.96, charge);
+        // Draw arm starts forward near string nock (charge=0) and pulls cleanly straight back to cheek/jaw (charge=1)
+        rShoX = THREE.MathUtils.lerp(-1.46, -1.48, charge);
+        rShoZ = THREE.MathUtils.lerp(0.84, 0.06, charge);
+        rShoY = 0.0;
+        rElbX = THREE.MathUtils.lerp(-0.24, -2.06, charge);
         slashArc.visible = false;
       } else if (rel > 0) {
         const rp = 1 - Math.min(1, rel / 0.28);
         leftBowInstance.userData.setDraw(0, rp > 0.72);
-        torsoYaw = THREE.MathUtils.lerp(-0.82, -0.35, rp);
-        headYaw = THREE.MathUtils.lerp(0.76, 0.32, rp);
+        torsoYaw = THREE.MathUtils.lerp(-0.68, -0.28, rp);
+        headYaw = THREE.MathUtils.lerp(0.64, 0.26, rp);
 
         // Bow arm holds steady with subtle upward recoil at shot
         const kick = Math.sin(Math.min(1, rp * 2.2) * Math.PI) * 0.12;
         lShoX = -1.52 - kick;
-        lShoZ = 0.10;
-        lShoY = 0.24;
-        lElbX = -0.05;
+        lShoZ = THREE.MathUtils.lerp(0.68, 0.28, rp);
+        lShoY = 0.0;
+        lElbX = -0.06;
         lHandRotX = 1.54;
-        lHandRotZ = -0.18;
+        lHandRotY = 0.12;
+        lHandRotZ = 0.0;
 
-        // Release hand flicks smoothly back-outward in archery follow-through
-        rShoX = -1.24;
-        rShoZ = THREE.MathUtils.lerp(-0.58, -0.84, Math.min(1, rp * 2));
-        rShoY = -0.45;
-        rElbX = THREE.MathUtils.lerp(-1.96, -1.28, Math.min(1, rp * 2));
+        // Release hand snaps cleanly back-outward in archery follow-through
+        rShoX = -1.32;
+        rShoZ = THREE.MathUtils.lerp(0.06, -0.32, Math.min(1, rp * 2));
+        rShoY = 0.0;
+        rElbX = THREE.MathUtils.lerp(-2.06, -1.35, Math.min(1, rp * 2));
 
         slashArc.visible = rp < 0.55;
         slashArc.position.set(0, 1.32, 0.74);
@@ -1479,12 +1500,16 @@ export function createCharacter() {
   }
 
   function getBowMuzzleWorldPos(target = new THREE.Vector3()) {
+    if (activeFbxRig) return activeFbxRig.getBowMuzzleWorldPos(target);
     return leftHandSocket.getWorldPosition(target);
   }
 
   return {
     root,
     update,
+    setVariant,
+    getVariant: () => activeVariantId,
+    getCamLift: () => getCharacterVariantInfo(activeVariantId).camLift || 0,
     triggerLandSquash,
     triggerJumpStretch,
     triggerSwing,

@@ -3,12 +3,15 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildWorld } from './world.js';
 import { buildSamuraiMap } from './samuraiMap.js';
+import { buildTestPlaneMap } from './testPlaneMap.js';
+import { CHARACTER_VARIANTS, getCharacterVariantInfo, getGlobalAnimMode, setGlobalAnimMode } from './fbxCharacters.js';
 import { createCharacter } from './character.js';
 import {
   FIXED_DT,
   PHYSICS_CONFIG,
   applyAirSlashStall,
   createPlayerState,
+  rampHeightAt,
   refreshAirCombat,
   stepPlayer,
 } from './physics.js';
@@ -24,6 +27,7 @@ import { createRoomDirectory } from './roomDirectory.js';
 import { createArrowSystem } from './arrows.js';
 import { createRagdollSystem } from './ragdoll.js';
 import { createSpatialGrid } from './spatialGrid.js';
+import { trimeshContainsPoint } from './meshCollider.js';
 
 const canvas = document.querySelector('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -292,6 +296,8 @@ const targets = [];
 const GREYBOX_SPAWN = { x: -14, y: 0, z: 16, yaw: Math.PI * 0.5 };
 const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 const greyboxMap = buildWorld(scene, maxAniso);
+const testPlaneMap = buildTestPlaneMap(scene, maxAniso);
+testPlaneMap.mapGroup.visible = false;
 const samuraiMap = buildSamuraiMap(scene, maxAniso, {
   renderer,
   camera,
@@ -372,6 +378,12 @@ function spawnDust(x, y, z, count = 6, spread = 2.4) {
 
 // HUD elements
 const btnWeapon = document.querySelector('#btn-weapon');
+const btnHero = document.querySelector('#btn-hero');
+const elSandboxBar = document.querySelector('#sandbox-bar');
+const btnSandboxAnim = document.querySelector('#btn-sandbox-anim');
+const btnSandboxAggro = document.querySelector('#btn-sandbox-aggro');
+const elHudHpText = document.querySelector('#hud-hp-text');
+const elHudHpFill = document.querySelector('#hud-hp-fill');
 const elState = document.querySelector('#state-value');
 const elBeaconCount = document.querySelector('#beacon-count');
 const elTimer = document.querySelector('#timer-value');
@@ -411,6 +423,21 @@ const btnReset = document.querySelector('#btn-reset');
 const btnPlayAgain = document.querySelector('#btn-play-again');
 const elHud = document.querySelector('#hud');
 const elHudBottom = document.querySelector('#hud-bottom');
+
+function syncHpHUD(hpVal) {
+  const hp = Math.max(0, Math.min(100, Math.round(hpVal ?? 100)));
+  if (elHudHpText) {
+    elHudHpText.textContent = `${hp}`;
+    elHudHpText.style.color = hp <= 30 ? '#ff6b6b' : hp <= 60 ? '#ffd166' : '#5cf2b8';
+  }
+  if (elHudHpFill) {
+    elHudHpFill.style.width = `${hp}%`;
+    elHudHpFill.classList.toggle('hp-low', hp <= 30);
+    elHudHpFill.classList.toggle('hp-mid', hp > 30 && hp <= 60);
+  }
+  if (elMultiHpText) elMultiHpText.textContent = `${hp} / 100`;
+  if (elMultiHpFill) elMultiHpFill.style.width = `${hp}%`;
+}
 
 // Home Screen & Settings elements
 const elHomeScreen = document.querySelector('#home-screen');
@@ -518,6 +545,9 @@ let hangCamNx = 0;
 let hangCamNz = 1;
 let wasHangingCam = false;
 let bowZoomBlend = 0;
+let camDistFrac = 1.0;
+const _camRayQueryTmp = [];
+const _boatQueryTmp = [];
 
 function resolveFpWallClearance(pos, pad = 0.24) {
   for (const c of colliders) {
@@ -651,21 +681,75 @@ function resetCourse(silent = false) {
     fpRoll = 0;
   }
   if (!silent) {
-    showToast(beacons.length > 0 ? 'Course Reset — Tag all 6 beacons!' : 'Returned to Spawn — Samurai Plane');
+    showToast(beacons.length > 0 ? `Course Reset — Tag all ${beacons.length} beacons!` : 'Returned to Spawn — Samurai Plane');
   }
+  syncHpHUD(100);
 }
 
+function selectHeroVariant(id, silent = false) {
+  const info = getCharacterVariantInfo(id);
+  if (btnHero) btnHero.textContent = `Hero: ${info.shortLabel} [X]`;
+  elSandboxBar?.querySelectorAll('[data-hero]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.hero === info.id);
+  });
+  character.setVariant(info.id).then(() => {
+    if (!silent) showToast(`Shifted Character -> ${info.label}`);
+  });
+  return info;
+}
+
+function cycleHeroVariant() {
+  const cur = character.getVariant();
+  const idx = CHARACTER_VARIANTS.findIndex((v) => v.id === cur);
+  const next = CHARACTER_VARIANTS[(idx + 1) % CHARACTER_VARIANTS.length];
+  return selectHeroVariant(next.id, false);
+}
+
+btnHero?.addEventListener('click', () => cycleHeroVariant());
+elSandboxBar?.addEventListener('click', (e) => {
+  const heroBtn = e.target.closest('[data-hero]');
+  if (heroBtn) {
+    selectHeroVariant(heroBtn.dataset.hero);
+    return;
+  }
+  const spawnBtn = e.target.closest('[data-spawn-bot]');
+  if (spawnBtn) {
+    const mv = spawnBtn.dataset.spawnBot;
+    const style = mv === 'hellfire' ? 'hybrid' : 'sword';
+    const sx = player.x + Math.sin(player.yaw) * 6.0;
+    const sz = player.z + Math.cos(player.yaw) * 6.0;
+    enemySystem.spawnTestEnemy(mv, style, sx, sz);
+    showToast(`Spawned ${getCharacterVariantInfo(mv).label} Bot`);
+  }
+});
+btnSandboxAnim?.addEventListener('click', () => {
+  const next = setGlobalAnimMode(getGlobalAnimMode() === 'mocap' ? 'procedural' : 'mocap');
+  btnSandboxAnim.textContent = next === 'mocap' ? 'Anim: MOCAP [U]' : 'Anim: PROCEDURAL [U]';
+  btnSandboxAnim.classList.toggle('active', next === 'mocap');
+  showToast(next === 'mocap' ? 'Animation Mode: Pre-Made KayKit Mocap Clips' : 'Animation Mode: Procedural Bone Rig');
+});
+btnSandboxAggro?.addEventListener('click', () => {
+  const next = !enemySystem.getTestAggro();
+  enemySystem.setTestAggro(next);
+  btnSandboxAggro.textContent = next ? 'Bots: FIGHT [Z]' : 'Bots: PATROL [Z]';
+  btnSandboxAggro.classList.toggle('active', next);
+  showToast(next ? 'Test Bots AI: ACTIVE COMBAT!' : 'Test Bots AI: SAFE PATROL');
+});
+
 function setActiveMap(nextMapId, silent = false) {
-  activeMapId = nextMapId === 'greybox' ? 'greybox' : 'samurai';
+  activeMapId = nextMapId === 'greybox' ? 'greybox' : nextMapId === 'test_plane' ? 'test_plane' : 'samurai';
   const isGreybox = activeMapId === 'greybox';
-  const mapData = isGreybox ? greyboxMap : samuraiMap;
+  const isTestPlane = activeMapId === 'test_plane';
+  const mapData = isGreybox ? greyboxMap : isTestPlane ? testPlaneMap : samuraiMap;
 
   greyboxMap.worldGroup.visible = isGreybox;
-  samuraiMap.mapGroup.visible = !isGreybox;
-  grassSystem.setEnabled(true);
-  grassSystem.setActiveMap(activeMapId);
+  testPlaneMap.mapGroup.visible = isTestPlane;
+  samuraiMap.mapGroup.visible = !isGreybox && !isTestPlane;
+  grassSystem.setEnabled(!isTestPlane);
+  if (!isTestPlane) grassSystem.setActiveMap(activeMapId);
   enemySystem.setActiveMap(activeMapId);
   enemySystem.setEnabled(true);
+  elSandboxBar?.classList.toggle('hidden', !isTestPlane);
 
   colliders.length = 0;
   colliders.push(...mapData.colliders);
@@ -677,17 +761,23 @@ function setActiveMap(nextMapId, silent = false) {
   ragdollSystem.rebuildWorldColliders(colliders);
   shadersPrewarmed = false;
 
-  const bgHex = isGreybox ? 0x3b5e73 : samuraiMap.skyHex;
+  const bgHex = isGreybox ? 0x3b5e73 : isTestPlane ? testPlaneMap.skyHex : samuraiMap.skyHex;
   scene.background.setHex(bgHex);
   scene.fog.color.setHex(bgHex);
   skyDome.visible = !isGreybox;
 
-  DEFAULT_SPAWN = isGreybox ? { ...GREYBOX_SPAWN } : { ...samuraiMap.spawn };
+  DEFAULT_SPAWN = isGreybox ? { ...GREYBOX_SPAWN } : isTestPlane ? { ...testPlaneMap.spawn } : { ...samuraiMap.spawn };
   settings.map = activeMapId;
   saveSettings();
   resetCourse(true);
   if (!silent) {
-    showToast(isGreybox ? 'Switched to Greybox Course' : 'Switched to Samurai Plane (New Map)');
+    showToast(
+      isGreybox
+        ? 'Switched to Greybox Course'
+        : isTestPlane
+          ? 'Switched to Test Plane (Anim Sandbox) — Press [X] to Shift Heroes!'
+          : 'Switched to Samurai Plane (New Map)'
+    );
   }
 }
 
@@ -754,13 +844,33 @@ function isWaterForBoat(bx, bz) {
     }
   }
   if (!inWaterArea) return false;
-  const r = 0.85;
-  const near = colliders.spatialGrid ? colliders.spatialGrid.query(bx - r - 1, bz - r - 1, bx + r + 1, bz + r + 1, []) : colliders;
+  const r = 0.92;
+  const near = colliders.spatialGrid ? colliders.spatialGrid.query(bx - r - 1.2, bz - r - 1.2, bx + r + 1.2, bz + r + 1.2, _boatQueryTmp) : colliders;
   for (let i = 0; i < near.length; i++) {
     const c = near[i];
-    if (c.type !== 'box') continue;
-    if (c.maxY <= 0.25 || c.minY >= 1.55) continue;
-    if (bx + r > c.minX && bx - r < c.maxX && bz + r > c.minZ && bz - r < c.maxZ) return false;
+    if (c.type === 'box') {
+      if (c.maxY <= 0.15 || c.minY >= 1.88) continue;
+      if (bx + r > c.minX && bx - r < c.maxX && bz + r > c.minZ && bz - r < c.maxZ) return false;
+    } else if (c.type === 'cylinder') {
+      if (c.maxY <= 0.15 || c.minY >= 1.88) continue;
+      const sr = (c.radius || 0.5) + r;
+      const dx = bx - c.cx;
+      const dz = bz - c.cz;
+      if (dx * dx + dz * dz < sr * sr) return false;
+    } else if (c.type === 'ramp') {
+      if (bx + r <= c.minX || bx - r >= c.maxX || bz + r <= c.minZ || bz - r >= c.maxZ) continue;
+      const ry = rampHeightAt(c, bx, bz);
+      if (ry > 0.15 && ry < 1.92) return false;
+    } else if (c.type === 'trimesh') {
+      if (c.maxY <= 0.15 || c.minY >= 1.88) continue;
+      if (bx + r <= c.minX || bx - r >= c.maxX || bz + r <= c.minZ || bz - r >= c.maxZ) continue;
+      if (
+        trimeshContainsPoint(bx, 0.55, bz, r, c) ||
+        trimeshContainsPoint(bx, 1.35, bz, r, c)
+      ) {
+        return false;
+      }
+    }
   }
   return true;
 }
@@ -806,15 +916,29 @@ function disembarkBoat() {
     for (const dist of [2.1, 2.9, 3.6]) {
       const tx = bt.body.x + Math.cos(ang) * dist;
       const tz = bt.body.z + Math.sin(ang) * dist;
-      const near = colliders.spatialGrid ? colliders.spatialGrid.query(tx - 0.5, tz - 0.5, tx + 0.5, tz + 0.5, []) : colliders;
+      const near = colliders.spatialGrid ? colliders.spatialGrid.query(tx - 0.6, tz - 0.6, tx + 0.6, tz + 0.6, _boatQueryTmp) : colliders;
       let groundY = null;
       let blocked = false;
       for (let i = 0; i < near.length; i++) {
         const c = near[i];
-        if (c.type !== 'box') continue;
-        if (tx > c.minX && tx < c.maxX && tz > c.minZ && tz < c.maxZ) {
-          if (c.maxY > 1.35 && c.minY < 1.8) { blocked = true; break; }
-          if (c.maxY >= -0.02 && c.maxY <= 1.25) groundY = Math.max(groundY ?? -1, c.maxY);
+        if (c.type === 'box') {
+          if (tx > c.minX - 0.2 && tx < c.maxX + 0.2 && tz > c.minZ - 0.2 && tz < c.maxZ + 0.2) {
+            if (c.maxY > 1.35 && c.minY < 1.8) { blocked = true; break; }
+            if (tx > c.minX && tx < c.maxX && tz > c.minZ && tz < c.maxZ && c.maxY >= -0.02 && c.maxY <= 1.25) {
+              groundY = Math.max(groundY ?? -1, c.maxY);
+            }
+          }
+        } else if (c.type === 'cylinder') {
+          const sr = (c.radius || 0.5) + 0.45;
+          if ((tx - c.cx) * (tx - c.cx) + (tz - c.cz) * (tz - c.cz) < sr * sr && c.maxY > 0.2 && c.minY < 1.8) {
+            blocked = true;
+            break;
+          }
+        } else if (c.type === 'trimesh') {
+          if (c.maxY > 0.2 && c.minY < 1.8 && trimeshContainsPoint(tx, 0.9, tz, 0.5, c)) {
+            blocked = true;
+            break;
+          }
         }
       }
       if (!blocked && groundY !== null) {
@@ -927,6 +1051,15 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyN' && !e.repeat) {
     cycleTimeMode();
+  }
+  if (e.code === 'KeyX' && !e.repeat) {
+    cycleHeroVariant();
+  }
+  if (e.code === 'KeyZ' && !e.repeat && activeMapId === 'test_plane') {
+    btnSandboxAggro?.click();
+  }
+  if (e.code === 'KeyU' && !e.repeat && activeMapId === 'test_plane') {
+    btnSandboxAnim?.click();
   }
   if (e.code === 'KeyT' && !e.repeat) {
     toggleTiltShift();
@@ -1299,6 +1432,8 @@ function toggleFreeCam(force = null) {
     showToast('DEV FREE-CAM ON · WASD Fly · Space/E Up · C/Q Down · Shift Fast · G Teleport · F9/0 Exit', 4.5);
   } else {
     freeCam.lmbDown = false;
+    player.dashTimer = 0;
+    dashSlashGrace = 0;
     camera.far = 420;
     camera.updateProjectionMatrix();
     skyDome.scale.setScalar(1.0);
@@ -1464,6 +1599,8 @@ function cycleTimeMode() {
   showToast(`Time of Day: ${label}`);
 }
 
+let _lastRenderedTod = -1;
+let _lastRenderedTodMode = '';
 function updateTimeOfDay(dt) {
   const mode = settings.timeMode || 'auto';
   if (mode === 'auto') {
@@ -1479,6 +1616,11 @@ function updateTimeOfDay(dt) {
       todClock = ((todClock + diff * (1 - Math.exp(-3.5 * dt))) % 1 + 1) % 1;
     }
   }
+  if (dt > 0 && _lastRenderedTodMode === mode && Math.abs(todClock - _lastRenderedTod) < 0.00018) {
+    return;
+  }
+  _lastRenderedTodMode = mode;
+  _lastRenderedTod = todClock;
 
   const theta = (todClock - 0.25) * Math.PI * 2;
   const sunElev = Math.sin(theta);
@@ -1738,8 +1880,7 @@ const multiplayer = createMultiplayerSystem(scene, vfx, {
       }
     }
 
-    elMultiHpText.textContent = `${Math.round(st.localHp)} / 100`;
-    elMultiHpFill.style.width = `${Math.max(0, Math.min(100, st.localHp))}%`;
+    syncHpHUD(st.localHp);
 
     elMultiRoster.innerHTML = '';
     for (const r of st.roster) {
@@ -1750,12 +1891,14 @@ const multiplayer = createMultiplayerSystem(scene, vfx, {
           <span class="roster-dot" style="background:${r.color};box-shadow:0 0 6px ${r.color}"></span>
           <span>${r.name}${r.isSelf ? ' (You)' : ''}</span>
         </span>
-        <span class="roster-stats">B:${r.beacons}/6 • KO:${r.kills} • ${Math.round(r.hp)}HP</span>
+        <span class="roster-stats">B:${r.beacons}/${beacons.length || 36} • KO:${r.kills} • ${Math.round(r.hp)}HP</span>
       `;
       elMultiRoster.appendChild(row);
     }
   },
 });
+
+syncHpHUD(multiplayer.getPublicState().localHp);
 
 inputName.value = multiplayer.getPublicState().localName;
 inputRoom.value = initialRoom;
@@ -2099,6 +2242,12 @@ async function prewarmShaders() {
       if (settings.shadows && wy === Math.PI) renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
     }
+    // Prewarm EffectComposer passes (Ink + Tilt-Shift) so toggling [K] or Tilt-Shift never stalls mid-game
+    pipeline.setEnabled(true);
+    pipeline.setInkAmount(0.95);
+    pipeline.render();
+    pipeline.setEnabled(!fpMode && tiltEnabled);
+    pipeline.setInkAmount(settings.inkStyle ? 0.95 : 0.0);
     camera.position.copy(savedPos);
     camera.rotation.copy(savedRot);
     camera.updateMatrixWorld();
@@ -2127,7 +2276,7 @@ function updateHomeStreamUI() {
   if (!elHomeStreamBar) return;
   if (activeMapId !== 'samurai') {
     elHomeStreamBar.classList.add('ready');
-    elHomeStreamLabel.textContent = 'GREYBOX COURSE READY';
+    elHomeStreamLabel.textContent = activeMapId === 'test_plane' ? 'TEST PLANE SANDBOX READY' : 'GREYBOX COURSE READY';
     elHomeStreamPct.textContent = '100%';
     elHomeStreamFill.style.width = '100%';
     return;
@@ -2185,7 +2334,9 @@ function enterGame() {
     showToast(
       activeMapId === 'samurai'
         ? 'Samurai Shrine Arena loaded — explore & duel!'
-        : 'Run & jump onto the orange blocks — tag all 6 beacons!'
+        : activeMapId === 'test_plane'
+          ? 'Test Plane loaded — Press [X] to shift characters, [Z] to toggle Bot AI!'
+          : 'Run & jump onto the orange blocks — tag all 6 beacons!'
     );
   }
 }
@@ -2335,7 +2486,7 @@ btnSrvCreate?.addEventListener('click', () => {
   const code = generateRoomCode(5);
   const name = (inputSrvName.value || inputHomeName.value || multiplayer.getPublicState().localName || 'Ninja').trim();
   const title = (inputSrvRoomTitle?.value || `${name}'s Arena`).trim();
-  const chosenMap = selectSrvMap?.value === 'greybox' ? 'greybox' : 'samurai';
+  const chosenMap = selectSrvMap?.value === 'greybox' ? 'greybox' : selectSrvMap?.value === 'test_plane' ? 'test_plane' : 'samurai';
   if (chosenMap !== activeMapId) {
     setActiveMap(chosenMap, true);
   }
@@ -2653,7 +2804,7 @@ renderer.setAnimationLoop(() => {
         if (activeBoat) {
           disembarkBoat();
         } else {
-          const nearB = findNearestBoat(player.x, player.z, 4.4);
+          const nearB = findNearestBoat(player.x, player.z, 3.0);
           if (nearB) boardBoat(nearB);
         }
       }
@@ -2720,7 +2871,7 @@ renderer.setAnimationLoop(() => {
           colliders,
           physicsEvents,
           currentWeapon,
-          activeMapId === 'samurai' ? samuraiMap.waterZones : [],
+          activeMapId === 'samurai' ? samuraiMap.waterZones : activeMapId === 'test_plane' ? testPlaneMap.waterZones : [],
           activeMapId === 'samurai' ? samuraiMap.getWaterTime() : 0
         );
       }
@@ -2736,7 +2887,7 @@ renderer.setAnimationLoop(() => {
         const dx = player.x - b.x;
         const dz = player.z - b.z;
         const dy = player.y - b.y;
-        if (dx * dx + dz * dz < 1.55 * 1.55 && dy > -0.8 && dy < 2.8) {
+        if (dx * dx + dz * dz < 2.15 * 2.15 && dy > -1.0 && dy < 3.2) {
           b.collected = true;
           collectedCount++;
           currentCheckpoint = { x: b.x, y: b.y, z: b.z, yaw: player.yaw };
@@ -2769,7 +2920,7 @@ renderer.setAnimationLoop(() => {
     }
 
     // Course timer
-    if (runStarted && !runFinished) {
+    if (runStarted && !runFinished && koTimer <= 0) {
       elapsedTime += dt;
       elTimer.textContent = formatTime(elapsedTime);
     }
@@ -3166,7 +3317,7 @@ renderer.setAnimationLoop(() => {
       const mult = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 2.6 : keys.has('AltLeft') ? 0.3 : 1.0;
       const stepDist = ((freeCam.speed * mult) / vLen) * realDt;
       freeCam.x += vx * stepDist;
-      freeCam.y += vy * stepDist;
+      freeCam.y = THREE.MathUtils.clamp(freeCam.y + vy * stepDist, 0.35, 220);
       freeCam.z += vz * stepDist;
     }
   }
@@ -3382,7 +3533,7 @@ renderer.setAnimationLoop(() => {
   } else if (activeBoat) {
     elState.textContent = `SAILING 2P BOAT (${Math.round(horizSpeed)} m/s) · [E] LEAVE`;
     elState.style.color = '#38e8ff';
-  } else if (findNearestBoat(player.x, player.z, 4.4)) {
+  } else if (!character.isSwinging && !isGuarding && findNearestBoat(player.x, player.z, 3.0)) {
     elState.textContent = '[E] BOARD 2P BOAT';
     elState.style.color = '#ffe066';
   } else if (player.swimming) {
@@ -3411,19 +3562,28 @@ renderer.setAnimationLoop(() => {
     elState.style.color = '#c8dae6';
   }
 
-  // Animate beacons & practice targets within 95m of active camera focus
+  // Animate & distance-cull beacons & practice targets around active camera focus
   const nowSec = performance.now() * 0.001;
+  const beaconCullR2 = freeCam.enabled ? 220 * 220 : 68 * 68;
   for (let i = 0; i < beacons.length; i++) {
     const b = beacons[i];
     const bdx = focusX - b.x;
     const bdz = focusZ - b.z;
-    if (bdx * bdx + bdz * bdz > 95 * 95) continue;
+    const vis = bdx * bdx + bdz * bdz <= beaconCullR2;
+    b.group.visible = vis;
+    if (!vis) continue;
     b.tip.position.y = 2.58 + Math.sin(nowSec * 3.2 + b.id) * 0.09;
     const pulse = 1 + Math.sin(nowSec * 4.0 + b.id) * 0.08;
     b.ring.scale.set(pulse, pulse, 1);
   }
+  const targetCullR2 = freeCam.enabled ? 200 * 200 : 66 * 66;
   for (let i = 0; i < targets.length; i++) {
     const t = targets[i];
+    const tdx = focusX - t.x;
+    const tdz = focusZ - t.z;
+    const vis = tdx * tdx + tdz * tdz <= targetCullR2;
+    if (t.core.parent) t.core.parent.visible = vis;
+    if (!vis) continue;
     if (t.cooldown > 0) {
       t.cooldown = Math.max(0, t.cooldown - dt);
       if (t.cooldown === 0) {
@@ -3431,9 +3591,6 @@ renderer.setAnimationLoop(() => {
         spawnDust(t.x, t.y, t.z, 6, 2.0);
       }
     } else {
-      const tdx = focusX - t.x;
-      const tdz = focusZ - t.z;
-      if (tdx * tdx + tdz * tdz > 95 * 95) continue;
       t.core.rotation.y += dt * 2.2;
       t.core.position.y = 1.28 + Math.sin(nowSec * 3.0 + t.x) * 0.07;
     }
@@ -3488,7 +3645,7 @@ renderer.setAnimationLoop(() => {
     pipeline.setEnabled(tiltEnabled);
     character.root.visible = true;
     fpView.setVisible(false);
-    camState.focus.set(rx, ry + 1.15, rz);
+    camState.focus.set(rx, ry + 1.15 + character.getCamLift(), rz);
     const horizDist = Math.cos(0.72) * 20.5;
     const vertDist = Math.sin(0.72) * 20.5;
     camera.position.set(
@@ -3624,7 +3781,7 @@ renderer.setAnimationLoop(() => {
     const wallPush = isHanging3rd ? 0.75 : 0;
     const bowAimLead = bowZoomBlend * 2.1;
     const targetFocusX = rx + player.vx * 0.14 + hangCamNx * wallPush + Math.sin(player.yaw) * bowAimLead;
-    const targetFocusY = ry + (isHanging3rd ? 1.45 : 1.15) + bowZoomBlend * 0.28;
+    const targetFocusY = ry + (isHanging3rd ? 1.45 : 1.15) + bowZoomBlend * 0.28 + character.getCamLift();
     const targetFocusZ = rz + player.vz * 0.14 + hangCamNz * wallPush + Math.cos(player.yaw) * bowAimLead;
     const followBlend = 1 - Math.exp(-8.5 * realDt);
     camState.focus.x += (targetFocusX - camState.focus.x) * followBlend;
@@ -3635,9 +3792,78 @@ renderer.setAnimationLoop(() => {
     const effPitch = camState.pitch - bowZoomBlend * 0.11;
     const horizDist = Math.cos(effPitch) * effDistance;
     const vertDist = Math.sin(effPitch) * effDistance;
-    let camX = camState.focus.x + Math.sin(camState.yaw) * horizDist;
-    let camY = Math.max(ry + 0.65, camState.focus.y + vertDist);
-    let camZ = camState.focus.z + Math.cos(camState.yaw) * horizDist;
+    const desiredCamX = camState.focus.x + Math.sin(camState.yaw) * horizDist;
+    const desiredCamY = Math.max(ry + 0.65, camState.focus.y + vertDist);
+    const desiredCamZ = camState.focus.z + Math.cos(camState.yaw) * horizDist;
+
+    // Occlusion ray-march against roofs, walls, trunks & tree canopies so leaves/structures never blind combat
+    let hitT = 1.0;
+    const rayDx = desiredCamX - camState.focus.x;
+    const rayDy = desiredCamY - camState.focus.y;
+    const rayDz = desiredCamZ - camState.focus.z;
+    const qMinX = Math.min(camState.focus.x, desiredCamX) - 0.6;
+    const qMaxX = Math.max(camState.focus.x, desiredCamX) + 0.6;
+    const qMinZ = Math.min(camState.focus.z, desiredCamZ) - 0.6;
+    const qMaxZ = Math.max(camState.focus.z, desiredCamZ) + 0.6;
+    const rayNear = colliders.spatialGrid
+      ? colliders.spatialGrid.query(qMinX, qMinZ, qMaxX, qMaxZ, _camRayQueryTmp)
+      : colliders;
+    const canopies = activeMapId === 'samurai' ? samuraiMap.canopyOccluders || [] : [];
+    const CAM_STEPS = 10;
+    for (let si = 2; si <= CAM_STEPS; si++) {
+      const t = si / CAM_STEPS;
+      const px = camState.focus.x + rayDx * t;
+      const py = camState.focus.y + rayDy * t;
+      const pz = camState.focus.z + rayDz * t;
+      let blocked = false;
+      for (let ci = 0; ci < rayNear.length; ci++) {
+        const c = rayNear[ci];
+        if (c.type === 'box') {
+          if (c.maxY - c.minY <= 0.45) continue;
+          if (px > c.minX - 0.28 && px < c.maxX + 0.28 && py > c.minY - 0.2 && py < c.maxY + 0.25 && pz > c.minZ - 0.28 && pz < c.maxZ + 0.28) {
+            blocked = true;
+            break;
+          }
+        } else if (c.type === 'cylinder') {
+          if (py < c.minY || py > c.maxY) continue;
+          const sr = (c.radius || 0.5) + 0.28;
+          if ((px - c.cx) * (px - c.cx) + (pz - c.cz) * (pz - c.cz) < sr * sr) {
+            blocked = true;
+            break;
+          }
+        } else if (c.type === 'trimesh') {
+          if (py > c.minY - 0.2 && py < c.maxY + 0.25 && px > c.minX - 0.35 && px < c.maxX + 0.35 && pz > c.minZ - 0.35 && pz < c.maxZ + 0.35) {
+            if (trimeshContainsPoint(px, py, pz, 0.32, c)) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!blocked && t >= 0.20 && canopies.length > 0) {
+        const canopyPad = t >= 0.65 ? 1.05 : 0.25;
+        for (let oi = 0; oi < canopies.length; oi++) {
+          const o = canopies[oi];
+          if (py < o.minY - 0.35 || py > o.maxY + 0.35) continue;
+          const dxo = px - o.x;
+          const dzo = pz - o.z;
+          const rr = o.r + canopyPad;
+          if (dxo * dxo + dzo * dzo < rr * rr) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      if (blocked) {
+        hitT = Math.max(Math.min(1.0, 2.8 / effDistance), t - 0.08);
+        break;
+      }
+    }
+    const camPullRate = hitT < camDistFrac ? 16 : 6.5;
+    camDistFrac += (hitT - camDistFrac) * (1 - Math.exp(-camPullRate * realDt));
+    let camX = camState.focus.x + rayDx * camDistFrac;
+    let camY = Math.max(ry + 0.65, camState.focus.y + rayDy * camDistFrac);
+    let camZ = camState.focus.z + rayDz * camDistFrac;
 
     if (camState.trauma > 0) {
       camState.trauma = Math.max(0, camState.trauma - 1.6 * realDt);
@@ -3651,12 +3877,12 @@ renderer.setAnimationLoop(() => {
     camera.lookAt(camState.focus);
   }
 
-  // Rate-limit directional shadow re-renders using 2-texel snapping to keep traversal buttery-smooth
-  shadowTick = (shadowTick + 1) % 36;
+  // Rate-limit directional shadow re-renders using 6-texel snapping to keep traversal buttery-smooth
+  shadowTick = (shadowTick + 1) % 60;
   if (shadowMinCooldown > 0) shadowMinCooldown--;
-  const animStride = perfStats.fps < 40 ? 18 : 12;
+  const animStride = perfStats.fps < 50 ? 28 : 18;
   if (settings.shadows && !chunkBusy) {
-    const texelStep = (40 / 768) * 2;
+    const texelStep = (40 / 768) * 6;
     const shX = freeCam.enabled ? freeCam.x : rx;
     const shY = freeCam.enabled ? Math.min(ry, Math.max(0, freeCam.y - 6)) : ry;
     const shZ = freeCam.enabled ? freeCam.z : rz;
@@ -3664,11 +3890,11 @@ renderer.setAnimationLoop(() => {
     const sySnap = Math.round(shY / texelStep) * texelStep;
     const szSnap = Math.round(shZ / texelStep) * texelStep;
     const moved = sxSnap !== lastShadowSnapX || szSnap !== lastShadowSnapZ;
-    const timed = inHomeScreen ? shadowTick % 12 === 0 : shadowTick % animStride === 0;
+    const timed = inHomeScreen ? shadowTick % 18 === 0 : shadowTick % animStride === 0;
     if ((moved && shadowMinCooldown <= 0) || timed) {
       lastShadowSnapX = sxSnap;
       lastShadowSnapZ = szSnap;
-      shadowMinCooldown = freeCam.enabled ? 4 : 6;
+      shadowMinCooldown = freeCam.enabled ? 8 : 12;
       sun.target.position.set(sxSnap, sySnap, szSnap);
       sun.position.set(sxSnap + sunOffset.x, sySnap + sunOffset.y, szSnap + sunOffset.z);
       renderer.shadowMap.needsUpdate = true;
@@ -3698,9 +3924,9 @@ renderer.setAnimationLoop(() => {
       perfStats.totalChunks = st.totalChunks;
       perfStats.deferredAssets = st.deferredAssets;
     }
-    // Step down resolution slightly only under sustained gameplay frame drops (<33 FPS)
-    if (!inHomeScreen && !settingsOpen && avgMs > 30 && currentPixelRatio > 0.85) {
-      currentPixelRatio = Math.max(0.85, +(currentPixelRatio - 0.1).toFixed(2));
+    // Step down resolution slightly only under sustained gameplay frame drops (<38 FPS)
+    if (!inHomeScreen && !settingsOpen && avgMs > 26 && currentPixelRatio > 0.80) {
+      currentPixelRatio = Math.max(0.80, +(currentPixelRatio - 0.1).toFixed(2));
       renderer.setPixelRatio(currentPixelRatio);
       pipeline.setSize(window.innerWidth, window.innerHeight, currentPixelRatio);
     }
@@ -3751,6 +3977,11 @@ Object.assign(window, {
     getTimeOfDay: () => lastTodSnapshot,
     camState,
     samuraiMap,
+    testPlaneMap,
+    character,
+    selectHeroVariant,
+    cycleHeroVariant,
+    setActiveMap,
     enemySystem,
     boardNearestBoat: () => {
       const b = findNearestBoat(player.x, player.z, 12.0) || (samuraiMap.boats || [])[0];

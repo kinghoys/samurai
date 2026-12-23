@@ -116,7 +116,7 @@ export function createFirstPersonViewmodel(camera) {
       fallbackOff.visible = false;
       offWeapon.rotation.set(0, 0.08, -0.26);
       fpBowInstance = buildMythicalBow(-1);
-      fpBowInstance.scale.setScalar(0.62);
+      fpBowInstance.scale.setScalar(0.50);
       cc0OffSlot.add(fpBowInstance);
       return;
     }
@@ -174,7 +174,8 @@ export function createFirstPersonViewmodel(camera) {
   function update(dt, { horizSpeed, mode, stance, hidden, dashing, bowDraw, guarding = false, parryActive = false }) {
     if (!root.visible) return;
 
-    const rate = 1 - Math.exp(-(guarding || (currentStyle === 'bow' && (bowDraw?.drawing || (bowDraw?.releaseTimer || 0) > 0)) ? 26 : 18) * dt);
+    const activeSnappy = swingTimer > 0 || guarding || (currentStyle === 'bow' && (bowDraw?.drawing || (bowDraw?.releaseTimer || 0) > 0));
+    const rate = 1 - Math.exp(-(swingTimer > 0 ? 32 : activeSnappy ? 26 : 18) * dt);
     bobPhase += dt * (horizSpeed > 0.35 ? 8.5 + horizSpeed * 0.45 : 2.2);
     const bobX = Math.cos(bobPhase * 0.5) * (horizSpeed > 0.35 ? 0.018 : 0.004);
     const bobY = Math.abs(Math.sin(bobPhase)) * (horizSpeed > 0.35 ? 0.022 : 0.005);
@@ -225,9 +226,13 @@ export function createFirstPersonViewmodel(camera) {
     const bowReleasing = currentStyle === 'bow' && (bowDraw?.releaseTimer || 0) > 0;
     leftPivot.visible = dualWield || currentStyle === 'bow' || mode === 'hang' || mode === 'climb';
     rightPivot.visible = currentStyle !== 'bow' || bowDrawing || bowReleasing;
-    let lx = currentStyle === 'bow' ? -0.28 - bobX * 0.6 : -0.30 - bobX;
-    let ly = currentStyle === 'bow' ? -0.06 - bobY * 0.6 : dualWield ? -0.22 - bobY : -0.48;
-    let lz = currentStyle === 'bow' ? -0.50 : -0.42;
+    if (lGlove) lGlove.visible = currentStyle !== 'bow';
+    if (lForearm) lForearm.visible = currentStyle !== 'bow';
+    if (rGlove) rGlove.visible = currentStyle !== 'bow';
+    if (rForearm) rForearm.visible = currentStyle !== 'bow';
+    let lx = currentStyle === 'bow' ? -0.27 - bobX * 0.5 : -0.30 - bobX;
+    let ly = currentStyle === 'bow' ? -0.11 - bobY * 0.5 : dualWield ? -0.22 - bobY : -0.48;
+    let lz = currentStyle === 'bow' ? -0.56 : -0.42;
     let lRotX = 0;
     let lRotY = 0;
     let lRotZ = 0;
@@ -256,25 +261,26 @@ export function createFirstPersonViewmodel(camera) {
       if (bowDrawing) {
         const c = THREE.MathUtils.clamp(bowDraw?.charge || 0, 0, 1);
         fpBowInstance?.userData?.setDraw?.(c, true);
-        // Bring bow smoothly toward aim line; keep right hand locked cleanly onto the arrow nock & string!
-        lx = THREE.MathUtils.lerp(-0.28, -0.17, c);
-        ly = THREE.MathUtils.lerp(-0.06, -0.02, c);
-        lz = THREE.MathUtils.lerp(-0.50, -0.55, c);
-        lRotZ = THREE.MathUtils.lerp(0, -0.06, c);
-        rx = THREE.MathUtils.lerp(-0.15, -0.14, c);
-        ry = THREE.MathUtils.lerp(-0.02, -0.03, c);
-        rz = THREE.MathUtils.lerp(-0.46, -0.24, c);
+        // Clean archer sight picture: bow angled left of crosshair with clear upper & lower limbs & drawn arrow
+        lx = THREE.MathUtils.lerp(-0.27, -0.20, c);
+        ly = THREE.MathUtils.lerp(-0.11, -0.08, c);
+        lz = THREE.MathUtils.lerp(-0.56, -0.60, c);
+        lRotZ = THREE.MathUtils.lerp(-0.14, -0.20, c);
+        rx = THREE.MathUtils.lerp(-0.16, 0.08, c);
+        ry = THREE.MathUtils.lerp(-0.10, -0.14, c);
+        rz = THREE.MathUtils.lerp(-0.48, -0.26, c);
         rRotY = 0.52;
       } else if (bowReleasing) {
         const rp = 1 - Math.min(1, (bowDraw?.releaseTimer || 0) / 0.28);
         fpBowInstance?.userData?.setDraw?.(0, rp > 0.72);
         const kick = Math.sin(Math.min(1, rp * 2.5) * Math.PI) * 0.03;
-        lx = -0.17;
-        ly = -0.02 + kick;
-        lz = -0.53;
-        rx = -0.04;
-        ry = -0.06;
-        rz = -0.20;
+        lx = -0.20;
+        ly = -0.08 + kick;
+        lz = -0.58;
+        lRotZ = -0.18;
+        rx = 0.12;
+        ry = -0.16;
+        rz = -0.22;
         rRotY = 0.45;
       } else {
         fpBowInstance?.userData?.setDraw?.(0, true);

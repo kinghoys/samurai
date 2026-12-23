@@ -47,7 +47,7 @@ export const PHYSICS_CONFIG = {
 
 const SKIN = 1e-4;
 
-function rampHeightAt(ramp, x, z) {
+export function rampHeightAt(ramp, x, z) {
   const tRaw =
     ramp.axis === 'x'
       ? ramp.dir > 0
@@ -580,6 +580,7 @@ export function stepPlayer(state, input, allColliders, events, weapon = null, wa
 
   if (
     input.dashPressed &&
+    !state.swimming &&
     state.dashTimer <= 0 &&
     state.dashCooldown <= 0 &&
     (state.grounded || state.airDashesLeft > 0)
@@ -602,6 +603,7 @@ export function stepPlayer(state, input, allColliders, events, weapon = null, wa
   }
 
   if (state.swimming && activeWater) {
+    state.dashTimer = 0;
     if (state.stance !== 'stand') state.stance = 'stand';
     state.grounded = false;
     const swimSpeed = input.sprint ? 7.6 : 5.4;

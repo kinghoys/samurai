@@ -1,9 +1,363 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v1.7.33",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 26757,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 14520,
+      "bufferView": 0,
+      "byteOffset": 53516
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 3927,
+      "bufferView": 0,
+      "byteOffset": 82556
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 15662,
+      "max": [
+        12.803619384765625,
+        22.657127380371094,
+        3.0873663425445557
+      ],
+      "min": [
+        -9.549243927001953,
+        1.1995306015014648,
+        -3.22223162651062
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 15662,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 15662,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 8973,
+      "max": [
+        11.603954315185547,
+        5.971731662750244,
+        2.579421281814575
+      ],
+      "min": [
+        -10.313018798828125,
+        -1.9999947547912598,
+        -2.582794427871704
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 8973,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 8973,
+      "bufferView": 2,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 733,
+      "max": [
+        8.375848770141602,
+        16.872421264648438,
+        2.797043800354004
+      ],
+      "min": [
+        -1.5351202487945557,
+        4.7319488525390625,
+        -3.2436065673828125
+      ],
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 733,
+      "bufferView": 3,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 733,
+      "bufferView": 3,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 90412,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 90412,
+      "byteLength": 501184,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 591596,
+      "byteLength": 287136,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 878732,
+      "byteLength": 23456,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    },
+    {
+      "source": 4,
+      "sampler": 0
+    },
+    {
+      "source": 3,
+      "sampler": 0
+    },
+    {
+      "source": 5,
+      "sampler": 0
+    },
+    {
+      "source": 7,
+      "sampler": 0
+    },
+    {
+      "source": 6,
+      "sampler": 0
+    },
+    {
+      "source": 8,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "dutch_ship_medium_rigging_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/dutch_ship_medium_rigging_nor_gl_2k.jpg"
+    },
+    {
+      "name": "dutch_ship_medium_rigging_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/dutch_ship_medium_rigging_diff_2k.jpg"
+    },
+    {
+      "name": "dutch_ship_medium_rigging_metal-dutch_ship_medium_rigging_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/dutch_ship_medium_rigging_arm_2k.jpg"
+    },
+    {
+      "name": "dutch_ship_medium_hull_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/dutch_ship_medium_hull_nor_gl_2k.jpg"
+    },
+    {
+      "name": "dutch_ship_medium_hull_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/dutch_ship_medium_hull_diff_2k.jpg"
+    },
+    {
+      "name": "dutch_ship_medium_hull_metal-dutch_ship_medium_hull_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/dutch_ship_medium_hull_arm_2k.jpg"
+    },
+    {
+      "name": "dutch_ship_medium_sails_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/dutch_ship_medium_sails_nor_gl_2k.jpg"
+    },
+    {
+      "name": "dutch_ship_medium_sails_diff-dutch_ship_medium_sails_alpha",
+      "mimeType": "image/jpeg",
+      "uri": "textures/dutch_ship_medium_sails_diff_2k.jpg"
+    },
+    {
+      "name": "dutch_ship_medium_sails_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/dutch_ship_medium_sails_arm_2k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "dutch_ship_medium.bin",
+      "byteLength": 902188
+    }
+  ],
+  "materials": [
+    {
+      "name": "dutch_ship_medium_rigging",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "dutch_ship_medium_hull",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 3
+        },
+        "metallicRoughnessTexture": {
+          "index": 5
+        }
+      },
+      "normalTexture": {
+        "index": 4
+      }
+    },
+    {
+      "name": "dutch_ship_medium_sails",
+      "alphaMode": "MASK",
+      "alphaCutoff": 0.5,
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 6
+        },
+        "metallicRoughnessTexture": {
+          "index": 8
+        }
+      },
+      "normalTexture": {
+        "index": 7
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "x-Boats-Dutch-medium-rigging-joined",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 3,
+            "NORMAL": 4,
+            "TEXCOORD_0": 5
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "x-Boats-Dutch-medium-baseB-joined",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 1
+        }
+      ]
+    },
+    {
+      "name": "Plane.072",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 9,
+            "NORMAL": 10,
+            "TEXCOORD_0": 11
+          },
+          "mode": 4,
+          "material": 2,
+          "indices": 2
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "dutch_ship_medium_rigging",
+      "mesh": 0
+    },
+    {
+      "name": "dutch_ship_medium_hull",
+      "mesh": 1
+    },
+    {
+      "name": "dutch_ship_medium_sails",
+      "mesh": 2
+    }
+  ],
   "scenes": [
     {
       "name": "dutch_ship_medium",
@@ -14,375 +368,5 @@
       ]
     }
   ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "dutch_ship_medium_rigging"
-    },
-    {
-      "mesh": 1,
-      "name": "dutch_ship_medium_hull"
-    },
-    {
-      "mesh": 2,
-      "name": "dutch_ship_medium_sails"
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "dutch_ship_medium_rigging",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    },
-    {
-      "doubleSided": true,
-      "name": "dutch_ship_medium_hull",
-      "normalTexture": {
-        "index": 3
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 4
-        },
-        "metallicRoughnessTexture": {
-          "index": 5
-        }
-      }
-    },
-    {
-      "alphaCutoff": 0.5,
-      "alphaMode": "MASK",
-      "doubleSided": true,
-      "name": "dutch_ship_medium_sails",
-      "normalTexture": {
-        "index": 6
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 7
-        },
-        "metallicFactor": 0,
-        "metallicRoughnessTexture": {
-          "index": 8
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "x-Boats-Dutch-medium-rigging-joined",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "x-Boats-Dutch-medium-baseB-joined",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 4,
-            "NORMAL": 5,
-            "TEXCOORD_0": 6
-          },
-          "indices": 7,
-          "material": 1
-        }
-      ]
-    },
-    {
-      "name": "Plane.072",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 8,
-            "NORMAL": 9,
-            "TEXCOORD_0": 10
-          },
-          "indices": 11,
-          "material": 2
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    },
-    {
-      "sampler": 0,
-      "source": 3
-    },
-    {
-      "sampler": 0,
-      "source": 4
-    },
-    {
-      "sampler": 0,
-      "source": 5
-    },
-    {
-      "sampler": 0,
-      "source": 6
-    },
-    {
-      "sampler": 0,
-      "source": 7
-    },
-    {
-      "sampler": 0,
-      "source": 8
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "dutch_ship_medium_rigging_nor_gl",
-      "uri": "textures/dutch_ship_medium_rigging_nor_gl_2k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "dutch_ship_medium_rigging_diff",
-      "uri": "textures/dutch_ship_medium_rigging_diff_2k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "dutch_ship_medium_rigging_metal-dutch_ship_medium_rigging_rough",
-      "uri": "textures/dutch_ship_medium_rigging_arm_2k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "dutch_ship_medium_hull_nor_gl",
-      "uri": "textures/dutch_ship_medium_hull_nor_gl_2k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "dutch_ship_medium_hull_diff",
-      "uri": "textures/dutch_ship_medium_hull_diff_2k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "dutch_ship_medium_hull_metal-dutch_ship_medium_hull_rough",
-      "uri": "textures/dutch_ship_medium_hull_arm_2k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "dutch_ship_medium_sails_nor_gl",
-      "uri": "textures/dutch_ship_medium_sails_nor_gl_2k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "dutch_ship_medium_sails_diff-dutch_ship_medium_sails_alpha",
-      "uri": "textures/dutch_ship_medium_sails_diff_2k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "dutch_ship_medium_sails_rough",
-      "uri": "textures/dutch_ship_medium_sails_arm_2k.jpg"
-    }
-  ],
-  "accessors": [
-    {
-      "bufferView": 0,
-      "componentType": 5126,
-      "count": 35903,
-      "max": [
-        13.74468994140625,
-        22.657127380371094,
-        3.320786237716675
-      ],
-      "min": [
-        -9.983352661132812,
-        1.1995306015014648,
-        -3.4880359172821045
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 1,
-      "componentType": 5126,
-      "count": 35903,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 2,
-      "componentType": 5126,
-      "count": 35903,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 3,
-      "componentType": 5123,
-      "count": 101148,
-      "type": "SCALAR"
-    },
-    {
-      "bufferView": 4,
-      "componentType": 5126,
-      "count": 24621,
-      "max": [
-        11.63282585144043,
-        5.971731662750244,
-        2.599379539489746
-      ],
-      "min": [
-        -10.325664520263672,
-        -1.9999947547912598,
-        -2.602752923965454
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 5,
-      "componentType": 5126,
-      "count": 24621,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 6,
-      "componentType": 5126,
-      "count": 24621,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 7,
-      "componentType": 5123,
-      "count": 83694,
-      "type": "SCALAR"
-    },
-    {
-      "bufferView": 8,
-      "componentType": 5126,
-      "count": 4020,
-      "max": [
-        8.375848770141602,
-        16.878726959228516,
-        2.797043800354004
-      ],
-      "min": [
-        -1.5351202487945557,
-        4.7319488525390625,
-        -3.2490220069885254
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 9,
-      "componentType": 5126,
-      "count": 4020,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 10,
-      "componentType": 5126,
-      "count": 4020,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 11,
-      "componentType": 5123,
-      "count": 22644,
-      "type": "SCALAR"
-    }
-  ],
-  "bufferViews": [
-    {
-      "buffer": 0,
-      "byteLength": 430836,
-      "byteOffset": 0
-    },
-    {
-      "buffer": 0,
-      "byteLength": 430836,
-      "byteOffset": 430836
-    },
-    {
-      "buffer": 0,
-      "byteLength": 287224,
-      "byteOffset": 861672
-    },
-    {
-      "buffer": 0,
-      "byteLength": 202296,
-      "byteOffset": 1148896
-    },
-    {
-      "buffer": 0,
-      "byteLength": 295452,
-      "byteOffset": 1351192
-    },
-    {
-      "buffer": 0,
-      "byteLength": 295452,
-      "byteOffset": 1646644
-    },
-    {
-      "buffer": 0,
-      "byteLength": 196968,
-      "byteOffset": 1942096
-    },
-    {
-      "buffer": 0,
-      "byteLength": 167388,
-      "byteOffset": 2139064
-    },
-    {
-      "buffer": 0,
-      "byteLength": 48240,
-      "byteOffset": 2306452
-    },
-    {
-      "buffer": 0,
-      "byteLength": 48240,
-      "byteOffset": 2354692
-    },
-    {
-      "buffer": 0,
-      "byteLength": 32160,
-      "byteOffset": 2402932
-    },
-    {
-      "buffer": 0,
-      "byteLength": 45288,
-      "byteOffset": 2435092
-    }
-  ],
-  "samplers": [
-    {
-      "magFilter": 9729,
-      "minFilter": 9987
-    }
-  ],
-  "buffers": [
-    {
-      "byteLength": 2480380,
-      "uri": "dutch_ship_medium.bin"
-    }
-  ]
+  "scene": 0
 }

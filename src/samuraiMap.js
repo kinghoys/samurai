@@ -31,6 +31,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   scene.add(mapGroup);
 
   const colliders = [];
+  const canopyOccluders = [];
   const beacons = [];
   const targets = [];
 
@@ -67,8 +68,30 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     s.detailGroup = new THREE.Group();
     s.detailGroup.name = `${s.name}_detail`;
     s.group.add(s.detailGroup);
+    s.maxObjDist = 0;
+    s.maxDetailDist = 0;
+    s.minX = s.x - 16; s.maxX = s.x + 16;
+    s.minZ = s.z - 16; s.maxZ = s.z + 16;
+    s.detMinX = s.x - 10; s.detMaxX = s.x + 10;
+    s.detMinZ = s.z - 10; s.detMaxZ = s.z + 10;
     s.group.visible = s.name === 'center' || s.name === 'south';
     mapGroup.add(s.group);
+  }
+  function noteSectorBounds(s, x, z, isDetail = false) {
+    if (!s) return;
+    const d = Math.hypot(x - s.x, z - s.z);
+    if (d > s.maxObjDist) s.maxObjDist = d;
+    if (x - 6 < s.minX) s.minX = x - 6;
+    if (x + 6 > s.maxX) s.maxX = x + 6;
+    if (z - 6 < s.minZ) s.minZ = z - 6;
+    if (z + 6 > s.maxZ) s.maxZ = z + 6;
+    if (isDetail) {
+      if (d > s.maxDetailDist) s.maxDetailDist = d;
+      if (x - 4 < s.detMinX) s.detMinX = x - 4;
+      if (x + 4 > s.detMaxX) s.detMaxX = x + 4;
+      if (z - 4 < s.detMinZ) s.detMinZ = z - 4;
+      if (z + 4 > s.detMaxZ) s.detMaxZ = z + 4;
+    }
   }
   function getNearestSectorObj(x, z) {
     let best = sectors[0];
@@ -87,7 +110,6 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     return getNearestSectorObj(x, z).group;
   }
   function getTargetChunk(x, z) {
-    if (x * x + (z - 16) * (z - 16) <= 34 * 34) return sectors[0];
     return getNearestSectorObj(x, z);
   }
 
@@ -414,20 +436,22 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     metalness: 0.02,
   });
   matCoastSand.onBeforeCompile = (shader) => {
+    shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSandWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSandWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSandWorld;')
+      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nvarying vec3 vSandWorld;')
       .replace(
         '#include <map_fragment>',
         `#ifdef USE_MAP
           vec2 sUv1 = vSandWorld.xz * (1.0 / 6.5);
           vec2 sUv2 = vec2(sUv1.x * 0.8 - sUv1.y * 0.6, sUv1.x * 0.6 + sUv1.y * 0.8) * 0.48 + vec2(2.3, 1.7);
           vec3 sTex = mix(texture2D(map, sUv1).rgb, texture2D(map, sUv2).rgb, 0.45);
-          float tideWet = 1.0 - smoothstep(-0.18, 0.14, vSandWorld.y);
+          float swashY = 0.08 + 0.045 * sin(vSandWorld.x * 0.14 + vSandWorld.z * 0.11 - uWaterTime * 1.65);
+          float tideWet = 1.0 - smoothstep(-0.18, swashY + 0.06, vSandWorld.y);
           vec3 dryTint = vec3(1.04, 0.98, 0.86);
-          vec3 wetTint = vec3(0.56, 0.50, 0.40);
+          vec3 wetTint = vec3(0.50, 0.44, 0.35);
           diffuseColor.rgb *= sTex * mix(dryTint, wetTint, tideWet);
         #endif`
       )
@@ -460,8 +484,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   };
   const matWater = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.08,
-    metalness: 0.14,
+    roughness: 0.09,
+    metalness: 0.13,
     transparent: true,
     depthWrite: false,
     opacity: 0.86,
@@ -488,7 +512,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec3 wp0 = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        transformed.y += evalWaterWave(wp0.xz, uWaterTime);
+        float shoreWaveDamp = smoothstep(0.12, 0.95, aShoreDist);
+        transformed.y += evalWaterWave(wp0.xz, uWaterTime) * shoreWaveDamp;
         vShoreDist = aShoreDist;`
       )
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -522,16 +547,17 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         vec3 wColor = mix(uWaterDeep, uWaterSkyRefl, clamp(fresnel * 0.88 + 0.14, 0.0, 1.0));
         float plungeDist = length(vWaterWorld.xz - vec2(46.8, -9.2));
         float plungeFoam = (1.0 - smoothstep(1.2, 4.4, plungeDist)) * (0.35 + 0.35 * sin(plungeDist * 4.5 - uWaterTime * 5.2));
-        float shoreBand = 1.0 - smoothstep(0.05, 1.35, vShoreDist);
-        float shoreFoam = shoreBand * (0.45 + 0.45 * sin(vShoreDist * 6.5 - uWaterTime * 3.8 + vWaterWorld.x * 0.65));
-        float totalFoam = clamp(max(plungeFoam, shoreFoam * 0.85), 0.0, 0.85);
-        vec3 foamTint = mix(vec3(0.86, 0.96, 1.0), vec3(0.32, 0.40, 0.56), uWaterNight * 0.82);
-        wColor += uWaterSpecColor * sunSpec * 1.1 + foamTint * totalFoam;
+        float shoreBand = 1.0 - smoothstep(0.02, 0.92, vShoreDist);
+        float shoreFoam = shoreBand * (0.38 + 0.38 * sin(vShoreDist * 6.0 - uWaterTime * 3.4 + vWaterWorld.x * 0.65));
+        float totalFoam = clamp(max(plungeFoam, shoreFoam * 0.52), 0.0, 0.72);
+        vec3 foamTint = mix(vec3(0.88, 0.96, 1.0), vec3(0.30, 0.38, 0.55), uWaterNight * 0.82);
+        wColor += uWaterSpecColor * sunSpec * 0.46 + foamTint * totalFoam;
         diffuseColor.rgb *= wColor;
-        diffuseColor.a = clamp(0.42 + fresnel * 0.36 + totalFoam * 0.28, 0.40, 0.88);`
+        diffuseColor.a = clamp(0.68 + fresnel * 0.22 + totalFoam * 0.22, 0.66, 0.94);`
       );
   };
 
+  const waterPlaneRecs = [];
   function createWaterPlane(w, d, cx, cy, cz) {
     const segX = Math.max(8, Math.min(48, Math.round(w * 0.75)));
     const segZ = Math.max(8, Math.min(48, Math.round(d * 0.75)));
@@ -553,40 +579,57 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     mapGroup.add(mesh);
+    waterPlaneRecs.push({ geom, w, d, cx, cz });
     return mesh;
   }
 
-  // Opaque deep pelagic Ocean Shader with directional waves, tidal surf foam & seamless horizon blend
+  // Unified Ocean Shader matching matWater's exact wave normals, Fresnel, specular & color transition across harbor/canal mouths
   const matOcean = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.62,
-    metalness: 0.04,
-    envMapIntensity: 0.32,
-    transparent: false,
-    depthWrite: true,
+    roughness: 0.09,
+    metalness: 0.13,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.92,
   });
   matOcean.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
     shader.uniforms.uWaterNorm = waterUniforms.uWaterNorm;
     shader.uniforms.uWaterSunDir = waterUniforms.uWaterSunDir;
+    shader.uniforms.uWaterDeep = waterUniforms.uWaterDeep;
+    shader.uniforms.uWaterSkyRefl = waterUniforms.uWaterSkyRefl;
     shader.uniforms.uOceanDeep = waterUniforms.uOceanDeep;
     shader.uniforms.uOceanShallow = waterUniforms.uOceanShallow;
     shader.uniforms.uOceanSkyRefl = waterUniforms.uOceanSkyRefl;
     shader.uniforms.uWaterSpecColor = waterUniforms.uWaterSpecColor;
     shader.uniforms.uWaterNight = waterUniforms.uWaterNight;
+    const OCEAN_COAST_GLSL = `
+      float evalOceanCoastDist(vec2 xz) {
+        float curveW = (sin(xz.y * 0.045) * 2.2 + cos(xz.y * 0.095) * 1.1);
+        float curveN = (sin(xz.x * 0.045) * 2.2 + cos(xz.x * 0.095) * 1.1);
+        float dxC = max((-261.2 + curveW) - xz.x, xz.x - (343.2 - curveW));
+        float dzC = max((-241.2 + curveN) - xz.y, xz.y - (221.2 - curveN));
+        return length(max(vec2(dxC, dzC), 0.0)) + min(max(dxC, dzC), 0.0);
+      }
+    `;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform float uWaterTime;
         varying vec3 vOceanWorld;
-        ${WATER_WAVE_GLSL_COMMON}`
+        varying float vCoastDist;
+        ${WATER_WAVE_GLSL_COMMON}
+        ${OCEAN_COAST_GLSL}`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec3 ow0 = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        transformed.y += evalWaterWave(ow0.xz, uWaterTime);`
+        float cd0 = evalOceanCoastDist(ow0.xz);
+        float coastWaveDamp = smoothstep(-0.2, 7.5, cd0);
+        transformed.y += evalWaterWave(ow0.xz, uWaterTime) * coastWaveDamp;
+        vCoastDist = cd0;`
       )
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvOceanWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
@@ -596,45 +639,84 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         uniform float uWaterTime;
         uniform sampler2D uWaterNorm;
         uniform vec3 uWaterSunDir;
+        uniform vec3 uWaterDeep;
+        uniform vec3 uWaterSkyRefl;
         uniform vec3 uOceanDeep;
         uniform vec3 uOceanShallow;
         uniform vec3 uOceanSkyRefl;
         uniform vec3 uWaterSpecColor;
         uniform float uWaterNight;
         varying vec3 vOceanWorld;
-        ${WATER_WAVE_GLSL_COMMON}`
+        varying float vCoastDist;
+        ${WATER_WAVE_GLSL_COMMON}
+        ${OCEAN_COAST_GLSL}`
       )
       .replace(
         '#include <map_fragment>',
-        `vec2 oUv1 = vOceanWorld.xz * 0.08 + vec2(uWaterTime * 0.025, uWaterTime * 0.055);
-        vec2 oUv2 = vOceanWorld.xz * 0.15 + vec2(-uWaterTime * 0.040, uWaterTime * 0.032);
+        `vec2 oUv1 = vOceanWorld.xz * 0.14 + vec2(uWaterTime * 0.035, uWaterTime * 0.075);
+        vec2 oUv2 = vOceanWorld.xz * 0.24 + vec2(-uWaterTime * 0.055, uWaterTime * 0.045);
+        vec2 oUv3 = vOceanWorld.xz * 0.024 + vec2(uWaterTime * 0.010, -uWaterTime * 0.014);
         vec3 on1 = texture2D(uWaterNorm, oUv1).xyz * 2.0 - 1.0;
         vec3 on2 = texture2D(uWaterNorm, oUv2).xyz * 2.0 - 1.0;
+        vec3 on3 = texture2D(uWaterNorm, oUv3).xyz * 2.0 - 1.0;
+        float coastDist = evalOceanCoastDist(vOceanWorld.xz);
+        float cFade = smoothstep(-0.5, 6.0, coastDist);
         vec3 oWaveN = evalWaterWaveNormal(vOceanWorld.xz, uWaterTime);
-        vec3 oNorm = normalize(oWaveN + vec3((on1.x + on2.x) * 0.34, 0.0, (on1.y + on2.y) * 0.34));
+        float distFade = 1.0 - smoothstep(160.0, 560.0, length(cameraPosition.xz - vOceanWorld.xz));
+        vec3 oNorm = normalize(mix(vec3(0.0, 1.0, 0.0), oWaveN, (0.65 + 0.35 * distFade) * (0.35 + 0.65 * cFade)) + vec3((on1.x + on2.x + on3.x * 0.35) * (0.18 + 0.18 * distFade), 0.0, (on1.y + on2.y + on3.y * 0.35) * (0.18 + 0.18 * distFade)));
         vec3 oView = normalize(cameraPosition - vOceanWorld);
-        float oFresnel = pow(1.0 - clamp(dot(oNorm, oView), 0.0, 1.0), 3.0);
+        float oFresnel = pow(1.0 - clamp(dot(oNorm, viewDirSafe(oView)), 0.0, 1.0), 2.8);
         vec3 oSunDir = normalize(uWaterSunDir);
-        float oSpec = pow(max(dot(reflect(-oView, oNorm), oSunDir), 0.0), 128.0);
-        float dxCoast = max(-266.0 - vOceanWorld.x, vOceanWorld.x - 348.0);
-        float dzCoast = max(-246.0 - vOceanWorld.z, vOceanWorld.z - 226.0);
-        float coastDist = max(dxCoast, dzCoast);
-        float shoreWaveBreak = sin(vOceanWorld.x * 0.22 + vOceanWorld.z * 0.17) * 0.8 + sin(vOceanWorld.x * 0.41 - vOceanWorld.z * 0.35) * 0.5;
-        float surfMask = 1.0 - smoothstep(0.0, 5.2, abs(coastDist + shoreWaveBreak));
-        float surfFoam = surfMask * (0.35 + 0.35 * sin(coastDist * 1.4 - uWaterTime * 3.0 + shoreWaveBreak * 2.0));
-        float crestFoam = smoothstep(0.76, 0.96, on1.x * 0.5 + on2.y * 0.5) * 0.14;
-        vec3 baseSea = mix(uOceanDeep, uOceanShallow, surfMask * 0.72);
-        vec3 oCol = mix(baseSea, uOceanSkyRefl, clamp(oFresnel * 0.78 + 0.10, 0.0, 1.0));
-        vec3 oFoamTint = mix(vec3(0.86, 0.95, 0.99), vec3(0.30, 0.38, 0.55), uWaterNight * 0.82);
-        oCol += uWaterSpecColor * oSpec * 0.34 + oFoamTint * clamp(max(surfFoam * 0.48, crestFoam), 0.0, 0.72);
-        diffuseColor.rgb *= oCol;`
+        float oSpec = pow(max(dot(reflect(-oView, oNorm), oSunDir), 0.0), 68.0);
+
+        // Suppress beach-break surf inside open harbor/canal mouths so ship channels blend seamlessly
+        float southHarborOpen = (1.0 - smoothstep(166.0, 178.0, vOceanWorld.x)) * smoothstep(-78.0, -68.0, vOceanWorld.x) * smoothstep(190.0, 212.0, vOceanWorld.z);
+        float northMouthOpen = (1.0 - smoothstep(4.5, 11.0, abs(vOceanWorld.x + 53.0))) * smoothstep(-255.0, -220.0, -vOceanWorld.z);
+        float westMouthOpen = (1.0 - smoothstep(2.0, 8.0, abs(vOceanWorld.z - 33.5))) * smoothstep(238.0, 270.0, -vOceanWorld.x);
+        float mouthSuppress = clamp(southHarborOpen + northMouthOpen + westMouthOpen, 0.0, 1.0);
+
+        // Near coast & harbor/canal mouths use EXACT matWater look; transition smoothly to deep pelagic sea far offshore
+        float deepSeaFactor = smoothstep(26.0, 110.0, coastDist);
+        vec3 baseShallowCol = mix(uWaterDeep, uWaterSkyRefl, clamp(oFresnel * 0.88 + 0.14, 0.0, 1.0));
+        vec3 baseDeepCol = mix(uOceanDeep, uOceanSkyRefl, clamp(oFresnel * 0.78 + 0.12, 0.0, 1.0));
+        vec3 oCol = mix(baseShallowCol, baseDeepCol, deepSeaFactor);
+
+        // Multi-band organic breaking surf rollers + lacy broken sea-foam strictly along true waterline (coastDist ~ 0..7m)
+        float foamTex = clamp((on1.x * 0.45 + on2.y * 0.45 + on3.x * 0.35) + 0.45, 0.0, 1.0);
+        float swashZone = smoothstep(-2.0, 0.4, coastDist) * (1.0 - smoothstep(1.2, 8.5, coastDist)) * (1.0 - mouthSuppress);
+        float wavePhase1 = coastDist * 0.82 - uWaterTime * 1.45 + sin(vOceanWorld.x * 0.08 + vOceanWorld.z * 0.07) * 1.8;
+        float wavePhase2 = coastDist * 1.35 - uWaterTime * 2.05 + cos(vOceanWorld.x * 0.13 - vOceanWorld.z * 0.11) * 1.4;
+        float roller1 = pow(clamp(sin(wavePhase1) * 0.5 + 0.5, 0.0, 1.0), 3.6);
+        float roller2 = pow(clamp(sin(wavePhase2) * 0.5 + 0.5, 0.0, 1.0), 4.2) * 0.65;
+        float edgeWash = 1.0 - smoothstep(-0.8, 2.2, abs(coastDist + sin(vOceanWorld.x * 0.18 + vOceanWorld.z * 0.15) * 0.65));
+        float brokenSurf = (roller1 * 0.75 + roller2 * 0.55 + edgeWash * 0.68) * swashZone * smoothstep(0.26, 0.78, foamTex);
+        float openWhitecap = smoothstep(0.76, 0.96, on1.x * 0.42 + on2.y * 0.42 + on3.y * 0.25) * 0.10 * distFade * smoothstep(2.0, 12.0, coastDist);
+        float totalOceanFoam = clamp(max(brokenSurf * 0.54, openWhitecap), 0.0, 0.64);
+
+        vec3 oFoamTint = mix(vec3(0.88, 0.96, 1.0), vec3(0.30, 0.38, 0.55), uWaterNight * 0.82);
+        oCol += uWaterSpecColor * oSpec * mix(0.46, 0.38, deepSeaFactor) + oFoamTint * totalOceanFoam;
+        diffuseColor.rgb *= oCol;
+        diffuseColor.a = mix(clamp(0.70 + oFresnel * 0.20 + totalOceanFoam * 0.20, 0.68, 0.94), 0.98, deepSeaFactor);`
       );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      `#include <common>\nvec3 viewDirSafe(vec3 v) { return length(v) > 0.0001 ? v : vec3(0.0, 1.0, 0.0); }`
+    );
   };
 
-  function createOceanPlane(w, d, cx, cy, cz, segX = 48, segZ = 48) {
+  const matOceanFar = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.14,
+    metalness: 0.10,
+    transparent: false,
+    depthWrite: true,
+  });
+  matOceanFar.onBeforeCompile = matOcean.onBeforeCompile;
+
+  function createOceanPlane(w, d, cx, cy, cz, segX = 48, segZ = 48, isFar = false) {
     const geom = new THREE.PlaneGeometry(w, d, segX, segZ);
     geom.rotateX(-Math.PI * 0.5);
-    const mesh = new THREE.Mesh(geom, matOcean);
+    const mesh = new THREE.Mesh(geom, isFar ? matOceanFar : matOcean);
     mesh.position.set(cx, cy, cz);
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
@@ -783,9 +865,16 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     });
   }
 
-  // Real Feudal Samurai Sailing Pinnace Ship (optimized from PolyHaven ship_pinnace.glb!)
-  function placeSamuraiShip(cx, cz, yaw = 0, { scale = 1.35, buoyant = true } = {}) {
-    const keelY = -0.96 * scale; // Aligns local y=0 waterline flush with ocean surface
+  // Real Feudal Sailing Ships & Diverse Harbor/Sea Fleet (Samurai Galleons, Asian Junk, Royal Dragon Barge, 2K Pinnace!)
+  function placeSamuraiShip(cx, cz, yaw = 0, {
+    scale = 1.35,
+    buoyant = true,
+    url = '/models/palace/samurai_ship.glb',
+    targetHeight = null,
+    rotFix = 0,
+    keelOffset = -0.96,
+  } = {}) {
+    const keelY = keelOffset * scale; // Aligns waterline flush with ocean surface
     let shipDeckCollider = null;
     const shipExtraColliders = [];
     if (buoyant) {
@@ -820,15 +909,17 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       pushCollider(cabBox);
       shipExtraColliders.push({ box: cabBox, baseMinY: 0.55 * scale, baseMaxY: 2.35 * scale });
     }
-    return placeGltfAsset('/models/palace/samurai_ship.glb', {
+    const assetOpts = {
       x: cx,
       y: keelY,
       z: cz,
-      rotY: yaw,
-      scale,
+      rotY: yaw + rotFix,
       collide: buoyant ? 'none' : 'voxel',
       colliderScale: 0.88,
-    }).then((shipObj) => {
+    };
+    if (targetHeight) assetOpts.targetHeight = targetHeight;
+    else assetOpts.scale = scale;
+    return placeGltfAsset(url, assetOpts).then((shipObj) => {
       if (shipObj && buoyant) {
         shipObj.matrixAutoUpdate = true;
         floatingBodies.registerBody({
@@ -854,6 +945,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   }
 
   const staticBoxBatches = [];
+  const globalBatchSec = { name: '_global', group: mapGroup };
   const groundBlockedFootprints = [];
   function addBoxVisual(minX, maxX, minY, maxY, minZ, maxZ, material, { tileSize = 4, solid = true } = {}) {
     if (material !== matGround && material !== matRim && maxY > 0.01 && minY < 1.2) {
@@ -873,12 +965,14 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     mesh.castShadow = castSh;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
-    const isGlobalTerrain = w >= 44 || d >= 44;
+    const isGlobalTerrain = w >= 120 || d >= 120;
     if (isGlobalTerrain) {
       mapGroup.add(mesh);
+      staticBoxBatches.push({ secObj: globalBatchSec, geom, material, castSh, cx, cy, cz, mesh });
     } else {
       const secObj = getTargetChunk(cx, cz);
       secObj.group.add(mesh);
+      noteSectorBounds(secObj, cx, cz, false);
       staticBoxBatches.push({ secObj, geom, material, castSh, cx, cy, cz, mesh });
     }
     if (solid) {
@@ -926,7 +1020,9 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       roofMesh.receiveShadow = true;
       roofMesh.matrixAutoUpdate = false;
       roofMesh.updateMatrix();
-      const roofOwner = getTargetChunk(cx, cz).group;
+      const roofSec = getTargetChunk(cx, cz);
+      const roofOwner = roofSec.group;
+      noteSectorBounds(roofSec, cx, cz, false);
       roofOwner.add(roofMesh);
 
       // Stepped solid colliders along roof slopes so ninjas can parkour onto every rooftop!
@@ -1091,8 +1187,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     const mz1 = slopeDir === 'N' ? z1 + rimOverlap : z1;
     const w = mx1 - mx0;
     const d = mz1 - mz0;
-    const segX = Math.max(10, Math.min(64, Math.round(w / 7)));
-    const segZ = Math.max(10, Math.min(64, Math.round(d / 7)));
+    const segX = Math.max(slopeDir === 'W' || slopeDir === 'E' ? 24 : 40, Math.min(96, Math.round(w / 4.5)));
+    const segZ = Math.max(slopeDir === 'N' || slopeDir === 'S' ? 24 : 40, Math.min(96, Math.round(d / 4.5)));
     const geom = new THREE.PlaneGeometry(w, d, segX, segZ);
     geom.rotateX(-Math.PI * 0.5);
     const pos = geom.attributes.position;
@@ -1107,33 +1203,48 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       const wz = (mz0 + mz1) * 0.5 + lz;
       let distOut = 0;
       let inDist = 0;
+      let along = 0;
       if (slopeDir === 'N') {
         distOut = Math.max(0, z1 - wz);
         inDist = Math.max(0, wz - z1);
+        along = wx;
       } else if (slopeDir === 'S') {
         distOut = Math.max(0, wz - z0);
         inDist = Math.max(0, z0 - wz);
+        along = wx;
       } else if (slopeDir === 'W') {
         distOut = Math.max(0, x1 - wx);
         inDist = Math.max(0, wx - x1);
+        along = wz;
       } else if (slopeDir === 'E') {
         distOut = Math.max(0, wx - x0);
         inDist = Math.max(0, x0 - wx);
+        along = wz;
       } else if (slopeDir === 'CORNER') {
-        const dx = wx < x0 + (x1 - x0) * 0.5 ? (x1 - wx) : (wx - x0);
-        const dz = wz < z0 + (z1 - z0) * 0.5 ? (z1 - wz) : (wz - z0);
-        distOut = Math.max(0, Math.min(dx, dz));
+        const ix = x1 <= -240 ? x1 : x0;
+        const iz = z1 <= -220 ? z1 : z0;
+        const cx = Math.abs(wx - ix);
+        const cz = Math.abs(wz - iz);
+        distOut = Math.hypot(cx, cz);
+        // Smoothly match the adjacent straight beach shoreCurve right along the x=ix and z=iz seams
+        const tAngle = cx + cz > 0.01 ? cz / (cx + cz) : 0.5;
+        const cX = Math.sin(ix * 0.045) * 2.2 + Math.cos(ix * 0.095) * 1.1;
+        const cZ = Math.sin(iz * 0.045) * 2.2 + Math.cos(iz * 0.095) * 1.1;
+        along = null;
+        distOut += (cX * tAngle + cZ * (1.0 - tAngle)) * smoothstep(2.0, 10.0, distOut);
       }
       const span = slopeDir === 'W' || slopeDir === 'E' ? (x1 - x0) : (z1 - z0);
-      const t = Math.min(1.0, distOut / Math.max(1.0, span));
-      const dune = Math.sin(wx * 0.09 + wz * 0.07) * 0.05 * (1.0 - t);
+      const shoreCurve = along === null ? 0 : (Math.sin(along * 0.045) * 2.2 + Math.cos(along * 0.095) * 1.1);
+      const effDist = distOut > 0 ? Math.max(0.0, distOut + shoreCurve * smoothstep(2.0, 10.0, distOut)) : 0;
+      const t = Math.min(1.0, effDist / Math.max(1.0, span));
+      const dune = Math.sin(wx * 0.07 + wz * 0.06) * 0.03 * (1.0 - t);
       let elev;
       if (inDist > 0) {
-        const rimBase = Math.max(0.11, 0.14 + dune);
+        const rimBase = 0.24 + dune * 0.5;
         elev = rimBase * (1.0 - smoothstep(0, rimOverlap, inDist)) + 0.004;
       } else {
-        // Keep dry berm clearly above ocean wave peaks (0.02 + 0.08m) so zero blue ocean triangles poke through sand!
-        elev = t < 0.38 ? Math.max(0.12, 0.14 + Math.sin((t / 0.38) * Math.PI) * 0.16 + dune) : 0.14 - ((t - 0.38) / 0.62) * 1.62;
+        // Gentle dry beach crown (+0.24..0.30m) safely above calm coastal water, dropping smoothly below ocean past ~17.2m
+        elev = t < 0.34 ? Math.max(0.22, 0.24 + smoothstep(0.0, 0.26, t) * 0.06 + dune * 0.6) : 0.28 - ((t - 0.34) / 0.66) * 1.92;
       }
       // Smoothly taper beach ends down below water near canal/harbor mouths so no square sandy edge sticks into waves!
       let mouthMul = 1.0;
@@ -1162,36 +1273,44 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
     // Walkable dry sand beach collider strip right outside island borders
     if (walkBand > 0) {
-      if (slopeDir === 'N') pushCollider({ type: 'box', minX: x0 + taperMin * 0.4, maxX: x1 - taperMax * 0.4, minY: -0.5, maxY: 0.03, minZ: z1 - walkBand, maxZ: z1 });
-      if (slopeDir === 'S') pushCollider({ type: 'box', minX: x0 + taperMin * 0.4, maxX: x1 - taperMax * 0.4, minY: -0.5, maxY: 0.03, minZ: z0, maxZ: z0 + walkBand });
-      if (slopeDir === 'W') pushCollider({ type: 'box', minX: x1 - walkBand, maxX: x1, minY: -0.5, maxY: 0.03, minZ: z0 + taperMin * 0.4, maxZ: z1 - taperMax * 0.4 });
-      if (slopeDir === 'E') pushCollider({ type: 'box', minX: x0, maxX: x0 + walkBand, minY: -0.5, maxY: 0.03, minZ: z0 + taperMin * 0.4, maxZ: z1 - taperMax * 0.4 });
+      if (slopeDir === 'N') pushCollider({ type: 'box', minX: x0 + taperMin * 0.4, maxX: x1 - taperMax * 0.4, minY: -0.5, maxY: 0.24, minZ: z1 - walkBand, maxZ: z1 });
+      if (slopeDir === 'S') pushCollider({ type: 'box', minX: x0 + taperMin * 0.4, maxX: x1 - taperMax * 0.4, minY: -0.5, maxY: 0.24, minZ: z0, maxZ: z0 + walkBand });
+      if (slopeDir === 'W') pushCollider({ type: 'box', minX: x1 - walkBand, maxX: x1, minY: -0.5, maxY: 0.24, minZ: z0 + taperMin * 0.4, maxZ: z1 - taperMax * 0.4 });
+      if (slopeDir === 'E') pushCollider({ type: 'box', minX: x0, maxX: x0 + walkBand, minY: -0.5, maxY: 0.24, minZ: z0 + taperMin * 0.4, maxZ: z1 - taperMax * 0.4 });
     }
   }
 
   // Coastal Sand Beaches wrapping island borders cleanly around all 4 Ocean Mouths
-  addCoastalBeachSegment(-244.0, -58.0, -266.0, -224.0, 'N', 16.0, { taperMax: 6.5 });  // North-West Beach
-  addCoastalBeachSegment(-48.0, 326.0, -266.0, -224.0, 'N', 16.0, { taperMin: 6.5 });   // North-East Beach
-  addCoastalBeachSegment(-286.0, -244.0, -224.0, 31.4, 'W', 16.0, { taperMax: 6.5 });   // West-North Beach
-  addCoastalBeachSegment(-286.0, -244.0, 35.6, 204.0, 'W', 16.0, { taperMin: 6.5 });    // West-South Beach
-  addCoastalBeachSegment(326.0, 368.0, -224.0, 204.0, 'E', 16.0);                       // East Grand Coast Beach
-  addCoastalBeachSegment(-244.0, -72.0, 204.0, 246.0, 'S', 16.0, { taperMax: 7.5 });    // South-West Coastal Beach
-  addCoastalBeachSegment(172.0, 326.0, 204.0, 246.0, 'S', 16.0, { taperMin: 8.5 });     // South-East Coastal Beach
+  addCoastalBeachSegment(-244.0, -58.0, -266.0, -224.0, 'N', 15.0, { taperMax: 9.0 });  // North-West Beach
+  addCoastalBeachSegment(-48.0, 326.0, -266.0, -224.0, 'N', 15.0, { taperMin: 9.0 });   // North-East Beach
+  addCoastalBeachSegment(-286.0, -244.0, -224.0, 31.4, 'W', 15.0, { taperMax: 8.5 });   // West-North Beach
+  addCoastalBeachSegment(-286.0, -244.0, 35.6, 204.0, 'W', 15.0, { taperMin: 8.5 });    // West-South Beach
+  addCoastalBeachSegment(326.0, 368.0, -224.0, 204.0, 'E', 15.0);                       // East Grand Coast Beach
+  addCoastalBeachSegment(-244.0, -72.0, 204.0, 246.0, 'S', 15.0, { taperMax: 9.0 });    // South-West Coastal Beach
+  addCoastalBeachSegment(172.0, 326.0, 204.0, 246.0, 'S', 15.0, { taperMin: 9.5 });     // South-East Coastal Beach
   // Rounded sandy coastal corner coves (SE/SW/NE/NW)
   addCoastalBeachSegment(-286.0, -244.0, -266.0, -224.0, 'CORNER', 0);
   addCoastalBeachSegment(326.0, 368.0, -266.0, -224.0, 'CORNER', 0);
   addCoastalBeachSegment(-286.0, -244.0, 204.0, 246.0, 'CORNER', 0);
   addCoastalBeachSegment(326.0, 368.0, 204.0, 246.0, 'CORNER', 0);
 
-  // 4 Non-Overlapping Inner + Outer Animated Ocean Belts (y = 0.02m, exact gapless tiling to ±1500m horizon!)
-  createOceanPlane(1250, 340, 41, 0.02, -394, 78, 28);     // Near North Ocean (-584..666, -564..-224)
-  createOceanPlane(1250, 340, 41, 0.02, 374, 78, 28);      // Near South Ocean (-584..666, 204..544)
-  createOceanPlane(340, 428, -414, 0.02, -10, 28, 42);     // Near West Ocean (-584..-244, -224..204)
-  createOceanPlane(340, 428, 496, 0.02, -10, 28, 42);      // Near East Ocean (326..666, -224..204)
-  createOceanPlane(3090, 960, 41, 0.02, -1044, 16, 10);    // Far North Horizon Ocean
-  createOceanPlane(3090, 960, 41, 0.02, 1024, 16, 10);     // Far South Horizon Ocean
-  createOceanPlane(920, 1108, -1044, 0.02, -10, 10, 14);   // Far West Horizon Ocean
-  createOceanPlane(920, 1108, 1126, 0.02, -10, 10, 14);    // Far East Horizon Ocean
+  // Near + Far Ocean Planes matching exact water surface elevation y=0.04 & seamless canal/harbor mouths!
+  createOceanPlane(1250, 340, 41, 0.04, -394, 112, 42);    // Near North Ocean (-584..666, -564..-224)
+  createOceanPlane(1250, 340, 41, 0.04, 374, 112, 42);     // Near South Ocean (-584..666, 204..544)
+  createOceanPlane(340, 428, -414, 0.04, -10, 42, 64);     // Near West Ocean (-584..-244, -224..204)
+  createOceanPlane(340, 428, 496, 0.04, -10, 42, 64);      // Near East Ocean (326..666, -224..204)
+  createOceanPlane(3090, 960, 41, 0.04, -1044, 16, 10, true);    // Far North Horizon Ocean
+  createOceanPlane(3090, 960, 41, 0.04, 1024, 16, 10, true);     // Far South Horizon Ocean
+  createOceanPlane(920, 1108, -1044, 0.04, -10, 10, 14, true);   // Far West Horizon Ocean
+  createOceanPlane(920, 1108, 1126, 0.04, -10, 10, 14, true);    // Far East Horizon Ocean
+  // Underwater stone-to-sand seabed apron under canal/harbor mouths so transparent water fades smoothly without cutoff edges
+  addBoxVisual(-72.0, 172.0, -2.4, -1.75, 204.0, 214.0, matStoneBlock, { tileSize: 3.0, solid: false });
+  addBoxVisual(-72.0, 172.0, -2.4, -1.95, 214.0, 240.0, matCoastSand, { tileSize: 5.5, solid: false });
+  addBoxVisual(-58.0, -48.0, -2.4, -1.65, -234.0, -224.0, matStoneBlock, { tileSize: 3.0, solid: false });
+  addBoxVisual(-58.0, -48.0, -2.4, -1.90, -256.0, -234.0, matCoastSand, { tileSize: 5.5, solid: false });
+  addBoxVisual(-254.0, -244.0, -2.4, -1.60, 31.4, 35.6, matStoneBlock, { tileSize: 3.0, solid: false });
+  addBoxVisual(-276.0, -254.0, -2.4, -1.85, 31.4, 35.6, matCoastSand, { tileSize: 5.5, solid: false });
+  addBoxVisual(-680.0, 760.0, -3.2, -2.35, -680.0, 680.0, matCoastSand, { tileSize: 12.0, solid: false });
 
   // Helper: Medieval Stone Road segment with chiseled flanking stone curb borders
   const roadRects = [];
@@ -1445,7 +1564,147 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     return uploaded > 0;
   }
 
-  function sanitizeGltfOnce(gltf) {
+  function deinterleaveAndNormalizeGeom(srcGeom, relMatrix, keepKeys) {
+    if (!srcGeom || !srcGeom.attributes || !srcGeom.attributes.position) return null;
+    const work = new THREE.BufferGeometry();
+    for (const k of keepKeys) {
+      const attr = srcGeom.attributes[k];
+      if (!attr) return null;
+      if (attr.isInterleavedBufferAttribute) {
+        const cnt = attr.count;
+        const itemSize = attr.itemSize;
+        const arr = new Float32Array(cnt * itemSize);
+        for (let i = 0; i < cnt; i++) {
+          arr[i * itemSize] = attr.getX(i);
+          if (itemSize > 1) arr[i * itemSize + 1] = attr.getY(i);
+          if (itemSize > 2) arr[i * itemSize + 2] = attr.getZ(i);
+          if (itemSize > 3) arr[i * itemSize + 3] = attr.getW(i);
+        }
+        work.setAttribute(k, new THREE.BufferAttribute(arr, itemSize, attr.normalized));
+      } else {
+        work.setAttribute(k, attr.clone());
+      }
+    }
+    if (srcGeom.index) work.setIndex(srcGeom.index.clone());
+    const out = work.index ? work.toNonIndexed() : work;
+    if (out !== work) work.dispose();
+    out.applyMatrix4(relMatrix);
+    if (relMatrix.determinant() < 0) {
+      for (const k of Object.keys(out.attributes)) {
+        const a = out.attributes[k];
+        const sz = a.itemSize;
+        const arr = a.array;
+        for (let i = 0; i + 2 < a.count; i += 3) {
+          const i1 = (i + 1) * sz;
+          const i2 = (i + 2) * sz;
+          for (let c = 0; c < sz; c++) {
+            const tmp = arr[i1 + c];
+            arr[i1 + c] = arr[i2 + c];
+            arr[i2 + c] = tmp;
+          }
+        }
+        a.needsUpdate = true;
+      }
+    }
+    if (!out.attributes.normal) out.computeVertexNormals();
+    return out;
+  }
+
+  function mergeStaticGltfByMaterial(sceneRoot) {
+    const meshes = [];
+    let hasUnsupported = false;
+    sceneRoot.traverse((ch) => {
+      if (!ch.isMesh || !ch.visible) return;
+      if (!ch.geometry || Array.isArray(ch.material) || !ch.material || (ch.morphTargetInfluences && ch.morphTargetInfluences.length > 0)) {
+        hasUnsupported = true;
+        return;
+      }
+      meshes.push(ch);
+    });
+    if (hasUnsupported || meshes.length <= 1) return;
+
+    const buckets = new Map();
+    const matIds = new WeakMap();
+    let nextMid = 1;
+    for (let i = 0; i < meshes.length; i++) {
+      const m = meshes[i];
+      let mid = matIds.get(m.material);
+      if (!mid) {
+        mid = nextMid++;
+        matIds.set(m.material, mid);
+      }
+      const glowHint = /paper|glass|glow|light|lamp|shade|candle|flame|washi|window|shoji|screen|lantern/i.test(m.name || '') ? 1 : 0;
+      const key = `${mid}|${glowHint}`;
+      let b = buckets.get(key);
+      if (!b) {
+        b = { mat: m.material, name: m.name || '', items: [] };
+        buckets.set(key, b);
+      }
+      b.items.push(m);
+    }
+    if (buckets.size >= meshes.length) return;
+
+    const invRoot = sceneRoot.matrixWorld.clone().invert();
+    const relMat = new THREE.Matrix4();
+    const builtMeshes = [];
+    let failed = false;
+
+    for (const b of buckets.values()) {
+      let commonKeys = null;
+      for (let i = 0; i < b.items.length; i++) {
+        const g = b.items[i].geometry;
+        if (!g || !g.attributes || !g.attributes.position) {
+          failed = true;
+          break;
+        }
+        const keys = ['position', 'normal', 'uv'].filter((k) => Boolean(g.attributes[k]));
+        if (!commonKeys) commonKeys = keys;
+        else commonKeys = commonKeys.filter((k) => g.attributes[k]);
+      }
+      if (failed || !commonKeys || !commonKeys.includes('position')) {
+        failed = true;
+        break;
+      }
+      const prepped = [];
+      for (let i = 0; i < b.items.length; i++) {
+        const m = b.items[i];
+        relMat.multiplyMatrices(invRoot, m.matrixWorld);
+        const pg = deinterleaveAndNormalizeGeom(m.geometry, relMat, commonKeys);
+        if (!pg) {
+          failed = true;
+          break;
+        }
+        prepped.push(pg);
+      }
+      if (failed) {
+        prepped.forEach((g) => g.dispose());
+        break;
+      }
+      const mergedGeom = prepped.length === 1 ? prepped[0] : mergeGeometries(prepped, false);
+      if (!mergedGeom) {
+        prepped.forEach((g) => g.dispose());
+        failed = true;
+        break;
+      }
+      if (prepped.length > 1) prepped.forEach((g) => g.dispose());
+      const mergedMesh = new THREE.Mesh(mergedGeom, b.mat);
+      mergedMesh.name = b.name;
+      mergedMesh.receiveShadow = true;
+      builtMeshes.push(mergedMesh);
+    }
+
+    if (failed || builtMeshes.length === 0) {
+      builtMeshes.forEach((m) => m.geometry?.dispose?.());
+      return;
+    }
+    sceneRoot.clear();
+    for (let i = 0; i < builtMeshes.length; i++) {
+      sceneRoot.add(builtMeshes[i]);
+    }
+    sceneRoot.updateMatrixWorld(true);
+  }
+
+  function sanitizeGltfOnce(gltf, url = '') {
     let meta = modelMetaCache.get(gltf.scene);
     if (meta) return meta;
     const textures = [];
@@ -1505,6 +1764,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         mat.needsUpdate = true;
       }
     });
+    const hasAnims = Boolean(gltf.animations && gltf.animations.length > 0);
+    const isBoulderPack = /rock_moss_set_/i.test(url || '');
+    if (!hasSkin && !hasAnims && !isBoulderPack) {
+      mergeStaticGltfByMaterial(gltf.scene);
+    }
     const rawBox = computeExactVertexBox3(gltf.scene);
     const rawH = Math.max(0.001, rawBox.max.y - rawBox.min.y);
     const localTriVerts = !hasSkin ? extractLocalTrimeshTemplate(gltf.scene) : null;
@@ -1561,7 +1825,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   function finalizeMountJob(job, isGameplay = false) {
     const { kind, url, gltf, rockNodeName, x, y, z, rotY, scale, targetHeight, collide, colliderScale, isCore, resolve } = job;
     try {
-      const meta = sanitizeGltfOnce(gltf);
+      const meta = sanitizeGltfOnce(gltf, url);
       let obj;
       let instRawH = meta.rawH;
       let localTris = meta.localTriVerts;
@@ -1616,10 +1880,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       const heightSpan = worldBox.maxY - worldBox.minY;
       const isFoliage = kind !== 'boulder' && /Bush|Flower|fern|Lantern_01|diya|bucket|stool|pot|vase|basket|carpet|cushion/i.test(url);
       const isFarCoast = Math.abs(x) > 220 || Math.abs(z) > 195;
-      const allowCast = !isFarCoast && (kind === 'boulder' ? heightSpan >= 2.4 : (heightSpan >= 2.65 && !isFoliage));
+      const allowCast = !isFarCoast && (kind === 'boulder' ? heightSpan >= 2.8 : (heightSpan >= 3.2 && !isFoliage));
       const isSmallDetail = heightSpan < 1.9 && !/Bridge|Door|Wall|Floor|Ramp|Plank|Pier/i.test(url);
       const targetSector = getTargetChunk(x, z);
       const mountParent = targetSector ? (isSmallDetail ? targetSector.detailGroup : targetSector.group) : mapGroup;
+      noteSectorBounds(targetSector, x, z, isSmallDetail);
 
       const finalBox = new THREE.Box3(
         new THREE.Vector3(worldBox.minX + offX, worldBox.minY + dy, worldBox.minZ + offZ),
@@ -1691,12 +1956,24 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       );
       if (collide === 'trunk' || collide === 'tree') {
         pushCollider(createTreeTrunkCylinderCollider(obj, finalBox));
+        if (isTreeMode && heightSpan > 2.2) {
+          const rxCanopy = (finalBox.max.x - finalBox.min.x) * 0.54;
+          const rzCanopy = (finalBox.max.z - finalBox.min.z) * 0.54;
+          canopyOccluders.push({
+            x: (finalBox.min.x + finalBox.max.x) * 0.5,
+            y: finalBox.min.y + heightSpan * 0.64,
+            z: (finalBox.min.z + finalBox.max.z) * 0.5,
+            r: Math.max(1.4, Math.min(7.5, Math.max(rxCanopy, rzCanopy))),
+            minY: finalBox.min.y + heightSpan * 0.28,
+            maxY: finalBox.max.y,
+          });
+        }
       } else if (
         collide === 'voxel' ||
         collide === 'trimesh' ||
         (collide === 'box' &&
           (kind === 'boulder' ||
-            /torii|mossy_rock|peak_mountain|dragon|gate|passage|\/models\/rocks\//i.test(url)))
+            /torii|mossy_rock|peak_mountain|dragon|gate|passage|\/models\/rocks\/|house|villa|sanctum|pagoda|castle|temple|kura|ryokan|townhouse|retreat|shrine|tower|inn|cottage|shelter|keep|door|bell|japanese_set/i.test(url)))
       ) {
         const tm = localTris
           ? createTrimeshFromTemplate(localTris, s, rotY, offX, dy, offZ, 1.8)
@@ -1732,7 +2009,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       const next = mountQueue[0];
       let meta = modelMetaCache.get(next.gltf.scene);
       if (!meta) {
-        meta = sanitizeGltfOnce(next.gltf);
+        meta = sanitizeGltfOnce(next.gltf, next.url);
         queueTexturesFromMeta(meta);
         if (isGameplay) break; // Spread sanitize vs mount across frames so zero single-frame spikes occur
       }
@@ -1905,14 +2182,14 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     { url: '/models/rocks/boulder_granite_05.glb', hMul: 0.82, sink: -0.36 },
     { url: '/models/rocks/boulder_moss_07.glb', hMul: 0.76, sink: -0.34 },
   ];
-  function getCoastGroundSink(x, z, baseSink = -0.32) {
+  function getCoastGroundSink(x, z, baseSink = -0.40) {
     const dx = x < -244 ? (-244 - x) : (x > 326 ? (x - 326) : 0);
     const dz = z < -224 ? (-224 - z) : (z > 204 ? (z - 204) : 0);
     const out = Math.max(dx, dz);
     if (out <= 0) return baseSink;
     const t = Math.min(1.0, out / 42.0);
-    const beachY = t < 0.38 ? 0.12 : 0.14 - ((t - 0.38) / 0.62) * 1.62;
-    return +(Math.min(baseSink, beachY - 0.48)).toFixed(2);
+    const beachY = t < 0.36 ? 0.12 : 0.14 - ((t - 0.36) / 0.64) * 1.62;
+    return +(Math.min(baseSink, beachY - 0.52)).toFixed(2);
   }
   const accentRockNodes = [
     'rock_moss_set_01_rock02',
@@ -2091,8 +2368,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   // Guardian Dragon Statue towering behind Main Altar (mesh-voxelized so hollow loop & rear Zen Peak never float!)
   placeGltfAsset('/models/world/Dragon.glb', { x: 0, y: 1.82, z: -24.2, rotY: 0, targetHeight: 3.4, collide: 'voxel' });
 
-  placeGltfAsset('/models/world/BellStructure.glb', { x: 0, y: 1.82, z: -10.5, scale: 1, collide: 'voxel' });
-  placeGltfAsset('/models/world/Bell.glb', { x: 0, y: 1.82 + 0.92, z: -10.5, scale: 0.95, collide: 'box', colliderScale: 0.85 });
+  placeGltfAsset('/models/world/BellStructure.glb', { x: 0, y: 1.82, z: -10.5, scale: 1, collide: 'trimesh' });
+  placeGltfAsset('/models/world/Bell.glb', { x: 0, y: 1.82 + 1.05, z: -10.5, scale: 0.95, collide: 'trimesh' });
 
   for (const sx of [-5.2, 5.2]) {
     placeGltfAsset('/models/world/Drum.glb', { x: sx, y: 1.82, z: -16.5, scale: 1, collide: 'box', colliderScale: 0.9 });
@@ -2218,32 +2495,33 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   addBoxVisual(18.8, 29.6, 1.80, 2.05, 5.25, 7.75, matCrimsonWood, { tileSize: 2, solid: true });
   // East Ramp linking cleanly onto River Bridge01 West Pier (29.6..34.2: y 2.05 -> 1.69)
   colliders.push({ type: 'ramp', minX: 29.6, maxX: 34.2, minZ: 5.3, maxZ: 7.7, yStart: 2.05, yEnd: 1.69, axis: 'x', dir: 1, thickness: 0.35 });
+  const bridgeSec = getTargetChunk(24, 6.5).group;
   const deckW = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.16, 2.4), matCrimsonWood);
   deckW.position.set(16.4, 1.05, 6.5);
   deckW.rotation.z = 0.39;
   deckW.castShadow = true;
   deckW.receiveShadow = true;
-  mapGroup.add(deckW);
+  bridgeSec.add(deckW);
   const deckE = new THREE.Mesh(new THREE.BoxGeometry(4.62, 0.16, 2.4), matCrimsonWood);
   deckE.position.set(31.9, 1.87, 6.5);
   deckE.rotation.z = -0.078;
   deckE.castShadow = true;
   deckE.receiveShadow = true;
-  mapGroup.add(deckE);
+  bridgeSec.add(deckE);
   for (const px of [19.0, 23.0, 29.4]) {
     for (const pz of [5.3, 7.7]) {
       const railPost = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 0.18), matCrimsonWood);
       railPost.position.set(px, 2.55, pz);
       railPost.castShadow = true;
-      mapGroup.add(railPost);
+      bridgeSec.add(railPost);
     }
   }
   placeStandingLantern(14.8, 0, 4.2, { url: '/models/world/Lamp03.glb', armDir: 1, postH: 2.55 });
   placeStandingLantern(26.4, 0, 14.0, { url: '/models/world/Lamp03.glb', armDir: -1, postH: 2.55 });
 
   // Northeast Samurai Outpost Townhouse & Porch (textured feudal residence, zero white fallback!)
-  placeGltfAsset('/models/palace/chinese_house.glb', { x: 25.5, y: 0, z: -16.0, rotY: -Math.PI * 0.28, targetHeight: 6.2, collide: 'box', colliderScale: 0.85 });
-  placeGltfAsset('/models/world/WoodPlatform.glb', { x: 19.6, y: 0, z: -11.8, rotY: 0.2, targetHeight: 0.42, collide: 'box', colliderScale: 0.94 });
+  placeGltfAsset('/models/palace/chinese_house.glb', { x: 25.5, y: 0, z: -16.0, rotY: -Math.PI * 0.28, targetHeight: 6.2, collide: 'trimesh' });
+  placeGltfAsset('/models/world/WoodPlatform.glb', { x: 19.6, y: 0, z: -11.8, rotY: 0.2, scale: 0.95, collide: 'box', colliderScale: 0.94 });
 
   // Southeast Merchant Carriage & Signpost near Pond/Bridge approach
   placeGltfAsset('/models/world/feudal_carriage.glb', { x: 18.8, y: 0, z: 14.8, rotY: -0.65, targetHeight: 1.95, collide: 'box', colliderScale: 0.84 });
@@ -2388,13 +2666,14 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
   // Hanging Wooden Lantern Posts lining South Supply Plaza
   for (const [lx, lz, dir] of [[-4.8, 41.2, 1], [-4.8, 48.8, 1], [10.4, 41.8, -1], [-4.2, 57.5, 1], [4.2, 57.5, -1]]) {
+    const lSec = getTargetChunk(lx, lz);
     const lPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.55, 0.16), matDarkWood);
     lPost.position.set(lx, 1.275, lz);
     lPost.castShadow = true;
-    mapGroup.add(lPost);
+    lSec.group.add(lPost);
     const lArm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.11, 0.11), matDarkWood);
     lArm.position.set(lx + dir * 0.22, 2.45, lz);
-    mapGroup.add(lArm);
+    lSec.group.add(lArm);
     addColliderBox(lx, 0, lz, 0.42, 2.55, 0.42);
     placeGltfAsset('/models/wooden_lantern_01/wooden_lantern_01.gltf', { x: lx + dir * 0.4, y: 1.72, z: lz, targetHeight: 0.62, collide: 'box', colliderScale: 0.78 });
   }
@@ -2526,13 +2805,14 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
   // Pier & Riverside Lantern Posts (cleanly spaced from bridge rails & canals)
   for (const [lx, baseY, lz, dir] of [[32.6, 0, 0.9, 1], [49.2, 0.44, 15.3, -1], [52.6, 0, 12.2, -1]]) {
+    const lSec = getTargetChunk(lx, lz);
     const lPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.55, 0.16), matDarkWood);
     lPost.position.set(lx, baseY + 1.275, lz);
     lPost.castShadow = true;
-    mapGroup.add(lPost);
+    lSec.group.add(lPost);
     const lArm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.11, 0.11), matDarkWood);
     lArm.position.set(lx + dir * 0.22, baseY + 2.45, lz);
-    mapGroup.add(lArm);
+    lSec.group.add(lArm);
     addColliderBox(lx, baseY, lz, 0.42, 2.55, 0.42);
     placeGltfAsset('/models/wooden_lantern_01/wooden_lantern_01.gltf', { x: lx + dir * 0.4, y: baseY + 1.72, z: lz, targetHeight: 0.62, collide: 'box', colliderScale: 0.78 });
   }
@@ -2704,14 +2984,14 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   placeGltfAsset('/models/world/RoomFloor.glb', { x: -44.0, y: 1.76, z: -22.5, rotY: 0, scale: 1.05 }); // Flush dark-cedar hall inlay
   placeGltfAsset('/models/world/Carpet01.glb', { x: -44.0, y: 1.83, z: -21.0, rotY: 0, scale: 0.72 });  // Crimson prayer runner
 
-  // Ceremonial Stone Stairs climbing straight onto the Temple Terrace (z = -10.5..-14.8, y = 0->1.82)
-  placeGltfAsset('/models/world/EntranceStairs.glb', { x: -44.0, y: 0, z: -12.2, rotY: 0, scale: 1.05 });
+  // Ceremonial Stone Stairs climbing straight onto the Temple Terrace (z = -9.6..-13.5, y = 0->1.82)
+  placeGltfAsset('/models/world/EntranceStairs.glb', { x: -44.0, y: 0, z: -11.8, rotY: 0, scale: 1.05 });
   colliders.push({
     type: 'ramp',
     minX: -46.1,
     maxX: -41.9,
-    minZ: -14.7,
-    maxZ: -9.8,
+    minZ: -13.20,
+    maxZ: -9.55,
     yStart: 0,
     yEnd: 1.82,
     axis: 'z',
@@ -2757,7 +3037,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   }
   addBoxVisual(-51.0, -37.0, 6.68, 7.02, -31.4, -13.6, matDarkWood, { tileSize: 2.6, solid: true });
   addJapaneseKawaraRoof(-44.0, 7.02, -22.5, 16.0, 18.2, { tiers: 2, openUpperGallery: true });
-  placeGltfAsset('/models/world/Bell.glb', { x: -44.0, y: 7.3, z: -16.8, scale: 0.9, collide: 'box', colliderScale: 0.85 });
+  placeGltfAsset('/models/world/Bell.glb', { x: -44.0, y: 7.3, z: -16.8, scale: 0.9, collide: 'trimesh' });
 
   // Stepped Parkour Stone Ledges climbing West flank of Temple onto Lower Roof Eaves (y = 1.82 -> 3.55 -> 5.25 -> 7.02)
   addBoxVisual(-55.2, -52.5, 0, 1.82, -21.0, -18.0, matStoneBlock, { tileSize: 2.0, solid: true });
@@ -3001,8 +3281,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   placeGltfAsset('/models/world/Banner.glb', { x: 4.2, y: 1.8, z: -53.1, rotY: 0, targetHeight: 2.8, collide: 'box', colliderScale: 0.35 });
 
   // Heavy Iron-Bound Oak Castle Doors pinned wide open inward on Fortress Gatehouse jambs!
-  placeGltfAsset('/models/large_castle_door/large_castle_door_1k.gltf', { x: -2.9, y: 0, z: -57.2, rotY: 1.15, targetHeight: 4.0, collide: 'box', colliderScale: 0.9 });
-  placeGltfAsset('/models/large_castle_door/large_castle_door_1k.gltf', { x: 2.9, y: 0, z: -57.2, rotY: -1.15, targetHeight: 4.0, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/large_castle_door/large_castle_door_1k.gltf', { x: -2.9, y: 0, z: -57.2, rotY: 1.15, targetHeight: 4.0, collide: 'trimesh' });
+  placeGltfAsset('/models/large_castle_door/large_castle_door_1k.gltf', { x: 2.9, y: 0, z: -57.2, rotY: -1.15, targetHeight: 4.0, collide: 'trimesh' });
 
   // Corner Fortress Watch Towers (x = -19.5 & +19.5, z = -55.0, open deck y = 6.25m + 4 pillars + Kawara Roof at 9.80m!)
   for (const tx of [-19.5, 19.5]) {
@@ -3035,8 +3315,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     type: 'ramp',
     minX: -1.8,
     maxX: 1.8,
-    minZ: -67.8,
-    maxZ: -64.2,
+    minZ: -67.20,
+    maxZ: -64.0,
     yStart: 0,
     yEnd: 1.45,
     axis: 'z',
@@ -3118,7 +3398,9 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     stepStone.receiveShadow = true;
     stepStone.matrixAutoUpdate = false;
     stepStone.updateMatrix();
-    mapGroup.add(stepStone);
+    const stSec = getTargetChunk(rx, rz);
+    noteSectorBounds(stSec, rx, rz, false);
+    stSec.group.add(stepStone);
   }
   placeGltfAsset('/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', { x: -37.5, y: 0, z: 36.8, rotY: 2.3, targetHeight: 0.9, collide: 'box', colliderScale: 0.9 });
   placeStandingLantern(-33.5, 0, 32.5, { url: '/models/world/OutterLamp.glb', armDir: 1, postH: 2.7 });
@@ -3139,7 +3421,9 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     stepStone.receiveShadow = true;
     stepStone.matrixAutoUpdate = false;
     stepStone.updateMatrix();
-    mapGroup.add(stepStone);
+    const stSec2 = getTargetChunk(rx, rz);
+    noteSectorBounds(stSec2, rx, rz, false);
+    stSec2.group.add(stepStone);
   }
   // Arched South River Canal Bridge (x = 35.6..50.4, z = 27.6..30.6, deck y = 2.05m -> full boat clearance!)
   addBoxVisual(37.6, 38.5, -1.65, 2.05, 27.6, 30.6, matStoneBlock, { tileSize: 1.8, solid: true });
@@ -3195,7 +3479,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   addBoxVisual(64.5, 80.5, -1.80, 1.15, -41.5, -27.5, matStoneBlock, { tileSize: 2.6, solid: true });
   addBoxVisual(70.5, 74.5, -1.80, 0.48, -27.5, -21.5, matStoneBlock, { tileSize: 2.2, solid: true });
   addFeudalLighthouse(72.5, 1.15, -34.5);
-  placeSamuraiShip(77.5, -2.0, -0.35, { scale: 1.25, buoyant: true });
+  // East Harbor Bay entry: sleek small sampan near pier (keep tall ships out at main harbors & sea!)
+  placeGltfAsset('/models/boats/weathered_sampan.glb', { x: 77.5, y: -0.14, z: -2.0, rotY: -0.35, targetHeight: 1.4, collide: 'none' });
   spawnSwimmingFish('/models/palace/tuna_fish.glb', { cx: 74.0, cz: 10.0, radiusX: 4.2, radiusZ: 3.6, depth: -0.78, speed: 0.48, phase: 1.1, targetHeight: 0.46 });
   spawnSwimmingFish('/models/palace/tuna_fish.glb', { cx: 114.0, cz: -28.0, radiusX: 4.5, radiusZ: 5.5, depth: -0.82, speed: 0.42, phase: 2.9, targetHeight: 0.52 });
   spawnFloatingDuck(71.5, 22.0, 0.6, 0.9);
@@ -3268,7 +3553,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
   // Emerald Geothermal Onsen Lake (x = -108..-79, z = -27..-5) + South Canal -> West Canyon River
   createWaterPlane(29.0, 22.0, -93.5, 0.04, -16.0);
-  createWaterPlane(9.0, 36.8, -102.5, 0.04, 13.4);
+  createWaterPlane(9.0, 36.4, -102.5, 0.04, 13.2);
   spawnFloatingDuck(-87.2, -20.5, 0.5, 0.6, false);
   spawnFloatingDuck(-85.8, -19.2, -1.4, 2.1, true);
   spawnSwimmingFish('/models/palace/koi_fish.glb', { cx: -86.5, cz: -13.0, radiusX: 3.4, radiusZ: 2.8, depth: -0.52, speed: 0.54, phase: 0.4, targetHeight: 0.36 });
@@ -3304,7 +3589,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
   // Ninja Tea Market & Weapons Stall (trimmed cleanly east of Onsen South Canal x <= -98)
   addBoxVisual(-97.5, -76.0, 0, 0.06, 4.0, 26.0, matCobbleRoad, { tileSize: 2.4, solid: false });
-  placeGltfAsset('/models/palace/chinese_house.glb', { x: -93.5, y: 0.06, z: 14.5, rotY: Math.PI * 0.5, targetHeight: 6.2, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/chinese_house.glb', { x: -93.5, y: 0.06, z: 14.5, rotY: Math.PI * 0.5, targetHeight: 6.2, collide: 'trimesh' });
   addBoxVisual(-82.5, -77.0, 0, 0.34, 15.0, 22.0, matDarkWood, { tileSize: 2.2, solid: true });
   addBoxVisual(-82.8, -76.7, 3.15, 3.65, 14.8, 22.2, matDarkWood, { tileSize: 2.2, solid: true });
   addJapaneseKawaraRoof(-79.75, 3.65, 18.5, 6.8, 8.2, { tiers: 1 });
@@ -3658,8 +3943,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   placeGltfAsset('/models/palace/dragon_pillar.glb', { x: 127.6, y: 0.48, z: -15.3, rotY: Math.PI * 0.5, targetHeight: 4.6, collide: 'box', colliderScale: 0.88 });
   placeGltfAsset('/models/palace/japan_statue_dragon.glb', { x: 130.6, y: 0.14, z: -22.4, rotY: -Math.PI * 0.5, targetHeight: 1.7, collide: 'box', colliderScale: 0.85 });
   placeGltfAsset('/models/palace/japan_statue_dragon.glb', { x: 130.6, y: 0.14, z: -15.1, rotY: -Math.PI * 0.5, targetHeight: 1.7, collide: 'box', colliderScale: 0.85 });
-  placeGltfAsset('/models/large_iron_gate/large_iron_gate_1k.glb', { x: 131.5, y: 0.14, z: -24.5, rotY: Math.PI * 0.5, targetHeight: 4.1, collide: 'box', colliderScale: 0.9 });
-  placeGltfAsset('/models/large_iron_gate/large_iron_gate_1k.glb', { x: 131.5, y: 0.14, z: -13.0, rotY: Math.PI * 0.5, targetHeight: 4.1, collide: 'box', colliderScale: 0.9 });
+  placeGltfAsset('/models/large_iron_gate/large_iron_gate_1k.glb', { x: 131.5, y: 0.14, z: -24.5, rotY: Math.PI * 0.5, targetHeight: 4.1, collide: 'trimesh' });
+  placeGltfAsset('/models/large_iron_gate/large_iron_gate_1k.glb', { x: 131.5, y: 0.14, z: -13.0, rotY: Math.PI * 0.5, targetHeight: 4.1, collide: 'trimesh' });
   addImperialCurtainWall(130.8, 132.4, -72.5, -27.2);
   addImperialCurtainWall(130.8, 132.4, -3.8, 36.5);
   // Vaulted Imperial Stone Water-Gate Arch linking Koi Pond -> Palace Moat Strait (-10.3..-3.8)
@@ -3729,15 +4014,15 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   placeStandingLantern(170.8, 0.35, -50.8, { url: '/models/world/Lamp01.glb', armDir: 1, postH: 2.1 });
   addJapaneseKawaraRoof(167.0, 4.98, -54.0, 14.0, 9.6, { tiers: 2, openUpperGallery: true });
   placeGltfAsset('/models/south/bell_tower.glb', { x: 144.0, y: 0.14, z: -27.5, rotY: 0, targetHeight: 7.4, collide: 'trimesh' });
-  placeGltfAsset('/models/palace/chinese_house.glb', { x: 135.5, y: 0.0, z: 6.8, rotY: Math.PI * 0.5, targetHeight: 6.2, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/palace/feudal_timber_villa.glb', { x: 170.0, y: 0.0, z: 6.8, rotY: Math.PI * 0.5, targetHeight: 6.2, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/palace/vermilion_sanctum.glb', { x: 192.0, y: 0.0, z: -38.0, rotY: -Math.PI * 0.5, targetHeight: 10.5, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/chinese_house.glb', { x: 135.5, y: 0.0, z: 6.8, rotY: Math.PI * 0.5, targetHeight: 6.2, collide: 'trimesh' });
+  placeGltfAsset('/models/palace/feudal_timber_villa.glb', { x: 170.0, y: 0.0, z: 6.8, rotY: Math.PI * 0.5, targetHeight: 6.2, collide: 'trimesh' });
+  placeGltfAsset('/models/palace/vermilion_sanctum.glb', { x: 192.0, y: 0.0, z: -38.0, rotY: -Math.PI * 0.5, targetHeight: 10.5, collide: 'trimesh' });
   placeGltfAsset('/models/palace/stone_dragon_pillar.glb', { x: 155.4, y: 0.32, z: -21.4, rotY: -Math.PI * 0.5, targetHeight: 4.2, collide: 'box', colliderScale: 0.85 });
   placeGltfAsset('/models/palace/stone_dragon_pillar.glb', { x: 155.4, y: 0.32, z: -16.6, rotY: -Math.PI * 0.5, targetHeight: 4.2, collide: 'box', colliderScale: 0.85 });
 
   // Imperial Skyline Keep Citadel Wings (Textured Feudal Castles & Pagodas — zero untextured white buildings!)
   addBoxVisual(136.0, 156.0, 0.0, 3.6, -68.0, -48.0, matStoneBlock, { tileSize: 3.2, solid: true });
-  placeGltfAsset('/models/palace/tenshukaku_castle.glb', { x: 146.0, y: 3.6, z: -58.0, rotY: 0, targetHeight: 16.5, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/tenshukaku_castle.glb', { x: 146.0, y: 3.6, z: -58.0, rotY: 0, targetHeight: 16.5, collide: 'trimesh' });
   addBoxVisual(178.0, 198.0, 0.0, 2.2, -66.0, -46.0, matStoneBlock, { tileSize: 3.0, solid: true });
   // Walkable Grand North Audience Hall on Dark Stone Citadel Plinth (replaces white-podium chinese-palace-hall.glb!)
   addBoxVisual(184.5, 191.5, 0.0, 1.1, -46.0, -44.2, matStoneBlock, { tileSize: 2.0, solid: true }); // Approach step
@@ -3760,7 +4045,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     addBoxVisual(kx - 0.28, kx + 0.28, 2.8, 7.2, kz - 0.28, kz + 0.28, matDarkWood, { tileSize: 1.6, solid: true });
   }
   addJapaneseKawaraRoof(198.0, 7.2, -19.0, 15.2, 15.2, { tiers: 2, openUpperGallery: true });
-  placeGltfAsset('/models/palace/pagoda_palace.glb', { x: 145.0, y: 0.0, z: 6.8, rotY: Math.PI, targetHeight: 13.5, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/pagoda_palace.glb', { x: 145.0, y: 0.0, z: 6.8, rotY: Math.PI, targetHeight: 13.5, collide: 'trimesh' });
 
   // Feudal Crimson & Charred-Cedar Timber Doorway / Shoji Window Wall Placer (replaces white brick European arches!)
   function addPalaceArchModule(cx, cz, axis, kind) {
@@ -3934,13 +4219,13 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
   // Expanded East & South Fortified Palace Ward: Temples, Hot-Spring Bathhouse, Samurai Houses & Gardens (x = 138..245, z = -66..35)
   addBoxVisual(219.0, 242.0, 0.0, 0.22, -66.0, -46.0, matMarbleTile, { tileSize: 2.6, solid: true });
-  placeGltfAsset('/models/palace/citadel_keep.glb', { x: 230.0, y: 0.22, z: -56.0, rotY: -Math.PI * 0.5, targetHeight: 11.5, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/citadel_keep.glb', { x: 230.0, y: 0.22, z: -56.0, rotY: -Math.PI * 0.5, targetHeight: 11.5, collide: 'trimesh' });
   addBoxVisual(219.0, 243.0, 0.0, 0.25, -42.0, -24.0, matStoneBlock, { tileSize: 2.6, solid: true });
-  placeGltfAsset('/models/palace/feudal_timber_villa.glb', { x: 231.0, y: 0.25, z: -33.0, rotY: -Math.PI * 0.5, targetHeight: 6.4, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/palace/rustic_wooden_shelter.glb', { x: 238.0, y: 0.0, z: -11.5, rotY: Math.PI, targetHeight: 5.0, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/palace/samurai_townhouse.glb', { x: 229.0, y: 0.0, z: -4.0, rotY: -Math.PI * 0.5, targetHeight: 6.2, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/palace/bamboo_retreat_house.glb', { x: 229.0, y: 0.0, z: 18.0, rotY: -Math.PI * 0.5, targetHeight: 6.6, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/south/feudal_kura.glb', { x: 202.0, y: 0.0, z: 22.0, rotY: Math.PI, targetHeight: 6.0, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/feudal_timber_villa.glb', { x: 231.0, y: 0.25, z: -33.0, rotY: -Math.PI * 0.5, targetHeight: 6.4, collide: 'trimesh' });
+  placeGltfAsset('/models/palace/rustic_wooden_shelter.glb', { x: 238.0, y: 0.0, z: -11.5, rotY: Math.PI, targetHeight: 5.0, collide: 'trimesh' });
+  placeGltfAsset('/models/palace/samurai_townhouse.glb', { x: 229.0, y: 0.0, z: -4.0, rotY: -Math.PI * 0.5, targetHeight: 6.2, collide: 'trimesh' });
+  placeGltfAsset('/models/palace/bamboo_retreat_house.glb', { x: 229.0, y: 0.0, z: 18.0, rotY: -Math.PI * 0.5, targetHeight: 6.6, collide: 'trimesh' });
+  placeGltfAsset('/models/south/feudal_kura.glb', { x: 202.0, y: 0.0, z: 22.0, rotY: Math.PI, targetHeight: 6.0, collide: 'trimesh' });
   addBoxVisual(156.0, 168.0, 0.0, 0.35, 19.0, 29.5, matStoneBlock, { tileSize: 2.4, solid: true });
   // Walkable South-Ward Sacred Temple Pavilion (replaces torn southern_temple.glb!)
   addBoxVisual(157.0, 167.0, 0.33, 0.40, 20.0, 28.5, matParquet, { tileSize: 2.2, solid: true });
@@ -3953,7 +4238,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   addBoxVisual(157.0, 167.0, 4.90, 5.22, 20.0, 28.5, matDarkWood, { tileSize: 2.2, solid: true });
   addJapaneseKawaraRoof(162.0, 5.22, 24.2, 12.2, 10.6, { tiers: 2, openUpperGallery: true });
   placeGltfAsset('/models/world/MainAltar.glb', { x: 162.0, y: 0.40, z: 22.8, rotY: Math.PI, targetHeight: 1.45, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/south/feudal_kura.glb', { x: 142.0, y: 0.0, z: 24.0, rotY: Math.PI * 0.5, targetHeight: 6.2, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/south/feudal_kura.glb', { x: 142.0, y: 0.0, z: 24.0, rotY: Math.PI * 0.5, targetHeight: 6.2, collide: 'trimesh' });
   for (const [tx, tz, tr] of [
     [217.5, -56.0, 0.4],
     [244.5, -45.0, 1.2],
@@ -4007,7 +4292,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
   // Stilt Lagoon Sanctuary + Plank Causeway + Stepping Stones
   addBoxVisual(15.2, 20.8, -1.75, 0.35, 89.2, 94.8, matStoneBlock, { tileSize: 2.2, solid: true });
-  placeGltfAsset('/models/south/timber_stilt_house.glb', { x: 18.0, y: 0.35, z: 92.0, rotY: -Math.PI * 0.5, targetHeight: 5.8, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/south/timber_stilt_house.glb', { x: 18.0, y: 0.35, z: 92.0, rotY: -Math.PI * 0.5, targetHeight: 5.8, collide: 'trimesh' });
   addBoxVisual(6.0, 15.2, -0.25, 0.36, 90.6, 93.4, matDarkWood, { tileSize: 2.0, solid: true });
   placeGltfAsset('/models/world/WoodenPlank01.glb', { x: 8.5, y: 0.36, z: 92.0, rotY: 0, scale: 1.0 });
   placeGltfAsset('/models/world/WoodenPlank02.glb', { x: 11.2, y: 0.36, z: 92.0, rotY: 0.04, scale: 1.0 });
@@ -4019,12 +4304,12 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
   // West Wing: Autumn Maple Sanctuary & Authentic Feudal Village (grand_imperial_temple.glb replaces white shrine.glb!)
   addBoxVisual(-31.5, -19.5, 0.0, 0.35, 88.0, 99.5, matStoneBlock, { tileSize: 2.4, solid: true });
-  placeGltfAsset('/models/palace/grand_imperial_temple.glb', { x: -24.4, y: 0.35, z: 93.8, rotY: 0, targetHeight: 7.4, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/grand_imperial_temple.glb', { x: -24.4, y: 0.35, z: 93.8, rotY: 0, targetHeight: 7.4, collide: 'trimesh' });
   placeGltfAsset('/models/south/stone_toro_lantern.glb', { x: -21.2, y: 0.35, z: 88.8, targetHeight: 2.2, collide: 'box', colliderScale: 0.85 });
   placeGltfAsset('/models/south/stone_toro_lantern.glb', { x: -29.8, y: 0.35, z: 88.8, targetHeight: 2.2, collide: 'box', colliderScale: 0.85 });
   addBoxVisual(-53.0, -39.0, 0.0, 0.55, 81.0, 95.0, matStoneBlock, { tileSize: 2.6, solid: true });
   addBoxVisual(-39.0, -37.0, 0.0, 0.28, 85.0, 91.0, matStoneBlock, { tileSize: 2.0, solid: true });
-  placeGltfAsset('/models/palace/vermilion_sanctum.glb', { x: -46.0, y: 0.55, z: 88.0, rotY: Math.PI * 0.5, targetHeight: 9.2, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/vermilion_sanctum.glb', { x: -46.0, y: 0.55, z: 88.0, rotY: Math.PI * 0.5, targetHeight: 9.2, collide: 'trimesh' });
 
   // Building Step 3: Southern Autumn Maple Sanctuary Compound Boundary Wall (Hei enclosure around both shrines)
   addCompoundBoundaryWall(-54.2, -53.6, 79.4, 96.8, 'temple'); // West wall behind Vermilion Sanctum
@@ -4040,10 +4325,10 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   }
   placeGltfAsset('/models/south/torii_gate.glb', { x: -25.5, y: 0.0, z: 84.8, rotY: Math.PI * 0.5, targetHeight: 4.8, collide: 'trimesh' });
   addStoneRoad(-56.0, -40.0, 102.0, 105.6, 'z', 0.055);
-  placeGltfAsset('/models/palace/bamboo_retreat_house.glb', { x: -56.0, y: 0.0, z: 109.0, rotY: Math.PI * 0.5, targetHeight: 6.0, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/palace/feudal_timber_villa.glb', { x: -21.0, y: 0.0, z: 114.0, rotY: Math.PI, targetHeight: 6.2, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/south/feudal_kura.glb', { x: -38.0, y: 0.0, z: 113.0, rotY: Math.PI * 0.92, targetHeight: 6.2, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/south/japanese_set.glb', { x: -16.8, y: 0.0, z: 72.5, rotY: 0.2, targetHeight: 2.5, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/bamboo_retreat_house.glb', { x: -56.0, y: 0.0, z: 109.0, rotY: Math.PI * 0.5, targetHeight: 6.0, collide: 'trimesh' });
+  placeGltfAsset('/models/palace/feudal_timber_villa.glb', { x: -21.0, y: 0.0, z: 114.0, rotY: Math.PI, targetHeight: 6.2, collide: 'trimesh' });
+  placeGltfAsset('/models/south/feudal_kura.glb', { x: -38.0, y: 0.0, z: 113.0, rotY: Math.PI * 0.92, targetHeight: 6.2, collide: 'trimesh' });
+  placeGltfAsset('/models/south/japanese_set.glb', { x: -16.8, y: 0.0, z: 72.5, rotY: 0.2, targetHeight: 2.5, collide: 'trimesh' });
 
   // Walkable Enterable Southern Relic Guildhall (timber columns + flush parquet + Kawara roof)
   addBoxVisual(-12.5, -1.5, 0.0, 0.25, 97.5, 108.5, matStoneBlock, { tileSize: 2.4, solid: true });
@@ -4086,9 +4371,10 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   addBoxVisual(54.0, 74.0, 0.0, 0.35, 76.0, 120.0, matStoneBlock, { tileSize: 2.8, solid: true });
   addBoxVisual(48.0, 54.0, 0.20, 0.36, 84.0, 96.0, matDarkWood, { tileSize: 2.0, solid: true });
   placeGltfAsset('/models/modular_wooden_pier/modular_wooden_pier_1k.gltf', { x: 51.0, y: -3.25, z: 90.0, rotY: Math.PI * 0.5, targetHeight: 5.2 });
-  placeSamuraiShip(22.5, 80.5, Math.PI * 0.48, { scale: 1.15, buoyant: true });
+  // Inner Southern Jade Market Lake: small traditional covered cargo boat (no giant ship inside inner city lake!)
+  placeGltfAsset('/models/boats/jute_covered_boat.glb', { x: 22.5, y: -0.06, z: 80.5, rotY: Math.PI * 0.48, targetHeight: 1.3, collide: 'none' });
   placeGltfAsset('/models/south/bell_tower.glb', { x: 61.5, y: 0.35, z: 86.5, rotY: -Math.PI * 0.5, targetHeight: 7.4, collide: 'trimesh' });
-  placeGltfAsset('/models/south/feudal_kura.glb', { x: 66.5, y: 0.35, z: 112.0, rotY: -Math.PI * 0.5, targetHeight: 6.4, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/south/feudal_kura.glb', { x: 66.5, y: 0.35, z: 112.0, rotY: -Math.PI * 0.5, targetHeight: 6.4, collide: 'trimesh' });
   placeGltfAsset('/models/south/torii_gate.glb', { x: 54.2, y: 0.35, z: 103.5, rotY: Math.PI * 0.5, targetHeight: 4.5, collide: 'voxel' });
   placeGltfAsset('/models/wooden_crate_01/wooden_crate_01.gltf', { x: 57.5, y: 0.35, z: 97.5, rotY: 0.3, targetHeight: 0.92, collide: 'box', colliderScale: 0.9 });
   placeGltfAsset('/models/wooden_barrels_01/wooden_barrels_01_1k.gltf', { x: 59.0, y: 0.35, z: 98.5, rotY: -0.4, targetHeight: 0.95, collide: 'box', colliderScale: 0.9 });
@@ -4108,8 +4394,16 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   createWaterPlane(90.0, 52.0, 129.0, 0.04, 92.0);
   createWaterPlane(22.0, 4.0, 115.0, 0.04, 64.0);   // East Harbor <-> SE Naval Cove Strait
   createWaterPlane(12.0, 40.0, 166.0, 0.04, 138.0); // East Shipyard Canal -> Far South Harbour
-  placeSamuraiShip(128.0, 92.0, 0.42, { scale: 1.32, buoyant: true });
-  placeSamuraiShip(98.0, 102.0, -0.48, { scale: 1.12, buoyant: true });
+  // SE Naval Bay: large Junk ship anchored out toward deep outer cove; small river boats along inner shore
+  placeSamuraiShip(136.0, 100.0, 0.42, {
+    url: '/models/boats/chinese_junk.glb',
+    targetHeight: 11.4,
+    scale: 1.2,
+    keelOffset: -0.22,
+    buoyant: true,
+  });
+  placeGltfAsset('/models/boats/wooden_sampan.glb', { x: 98.0, y: -0.12, z: 102.0, rotY: -0.48, targetHeight: 1.35, collide: 'none' });
+  placeGltfAsset('/models/boats/weathered_sampan.glb', { x: 153.0, y: -0.14, z: 86.0, rotY: 0.85, targetHeight: 1.4, collide: 'none' });
   addFloatingRaft(154.0, 88.0, 2.4, 3.2, -0.25, true);
   addFloatingRaft(142.0, 96.0, 2.4, 3.0, 0.2, true);
   spawnFloatingDuck(148.0, 79.0, 0.6, 0.4, true);
@@ -4132,7 +4426,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   addBoxVisual(138.0, 174.0, 0.0, 0.44, 48.0, 65.5, matStoneBlock, { tileSize: 2.8, solid: true });
   addBoxVisual(152.0, 158.0, 0.25, 0.45, 65.5, 79.0, matDarkWood, { tileSize: 2.0, solid: true });
   placeGltfAsset('/models/modular_wooden_pier/modular_wooden_pier_1k.gltf', { x: 155.0, y: -3.15, z: 72.5, rotY: 0, targetHeight: 5.2 });
-  placeGltfAsset('/models/palace/feudal_timber_villa.glb', { x: 147.0, y: 0.44, z: 55.5, rotY: Math.PI, targetHeight: 5.8, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/feudal_timber_villa.glb', { x: 147.0, y: 0.44, z: 55.5, rotY: Math.PI, targetHeight: 5.8, collide: 'trimesh' });
   placeGltfAsset('/models/cannon_01/cannon_01_1k.gltf', { x: 166.5, y: 0.44, z: 62.5, rotY: Math.PI, targetHeight: 1.05, collide: 'box', colliderScale: 0.9 });
   placeGltfAsset('/models/wooden_barrels_01/wooden_barrels_01_1k.gltf', { x: 169.5, y: 0.44, z: 57.5, rotY: -0.4, targetHeight: 0.95, collide: 'box', colliderScale: 0.9 });
   placeGltfAsset('/models/wooden_table_02/wooden_table_02.gltf', { x: 160.5, y: 0.44, z: 55.0, rotY: 0.1, targetHeight: 0.78, collide: 'box', colliderScale: 0.9 });
@@ -4263,9 +4557,9 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   placeGltfAsset('/models/south/torii_gate.glb', { x: -134.2, y: 0.0, z: 86.0, rotY: 0, targetHeight: 4.8, collide: 'trimesh' });
 
   // Forest Cottages, Meadow Barn & Retreat Lodge
-  placeGltfAsset('/models/palace/forest_cottage.glb', { x: -134.0, y: 0.0, z: 56.0, rotY: 0.35, targetHeight: 5.8, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/palace/bamboo_retreat_house.glb', { x: -148.0, y: 0.0, z: 114.0, rotY: Math.PI * 0.25, targetHeight: 6.4, collide: 'box', colliderScale: 0.88 });
-  placeGltfAsset('/models/palace/rustic_wooden_shelter.glb', { x: -104.0, y: 0.0, z: 114.0, rotY: -0.45, targetHeight: 5.0, collide: 'box', colliderScale: 0.88 });
+  placeGltfAsset('/models/palace/forest_cottage.glb', { x: -134.0, y: 0.0, z: 56.0, rotY: 0.35, targetHeight: 5.8, collide: 'trimesh' });
+  placeGltfAsset('/models/palace/bamboo_retreat_house.glb', { x: -148.0, y: 0.0, z: 114.0, rotY: Math.PI * 0.25, targetHeight: 6.4, collide: 'trimesh' });
+  placeGltfAsset('/models/palace/rustic_wooden_shelter.glb', { x: -104.0, y: 0.0, z: 114.0, rotY: -0.45, targetHeight: 5.0, collide: 'trimesh' });
 
   // Sika Deer Wildlife Glade & Wildflowers (unused Flower_01_a, Flower_02_a_Art, DeerArmature)
   for (const [dx, dz, dy] of [[-126.0, 103.0, 0.5], [-130.5, 107.0, -0.8], [-119.5, 67.0, 2.2]]) {
@@ -5136,7 +5430,14 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   addBoxVisual(159.1, 160.0, -1.75, 0.28, 125.8, 142.8, matStoneBlock, { tileSize: 2.2, solid: true });
   addBoxVisual(172.0, 172.9, -1.75, 0.28, 125.8, 142.8, matStoneBlock, { tileSize: 2.2, solid: true });
   addBoxVisual(172.0, 172.9, -1.75, 0.28, 146.8, 158.2, matStoneBlock, { tileSize: 2.2, solid: true });
-  placeSamuraiShip(98.0, 173.0, Math.PI * 0.42, { scale: 1.25, buoyant: true });
+  placeSamuraiShip(98.0, 173.0, Math.PI * 0.42, {
+    url: '/models/boats/chinese_junk.glb',
+    targetHeight: 10.6,
+    scale: 1.15,
+    keelOffset: -0.22,
+    buoyant: true,
+  });
+  placeGltfAsset('/models/boats/jute_covered_boat.glb', { x: 82.0, y: -0.06, z: 165.0, rotY: Math.PI * 0.55, targetHeight: 1.25, collide: 'none' });
   placeStandingLantern(72.5, 0.48, 155.8, { url: '/models/world/OutterLamp.glb', armDir: 1, postH: 2.65 });
   placeStandingLantern(79.5, 0.48, 155.8, { url: '/models/world/OutterLamp.glb', armDir: -1, postH: 2.65 });
   placeGltfAsset('/models/wooden_crate_01/wooden_crate_01.gltf', { x: 84.0, y: 0.48, z: 151.0, rotY: 0.25, targetHeight: 0.9, collide: 'box', colliderScale: 0.92 });
@@ -5220,7 +5521,12 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   placeStandingLantern(131.5, 0.48, 171.0, { url: '/models/world/OutterLamp.glb', armDir: -1, postH: 2.6 });
   placeGltfAsset('/models/wooden_crate_01/wooden_crate_01.gltf', { x: 127.0, y: 0.48, z: 166.8, rotY: 0.15, targetHeight: 0.9, collide: 'box', colliderScale: 0.92 });
   placeGltfAsset('/models/wooden_barrels_01/wooden_barrels_01_1k.gltf', { x: 131.0, y: 0.48, z: 164.0, rotY: -0.35, targetHeight: 0.95, collide: 'box', colliderScale: 0.9 });
-  placeSamuraiShip(150.0, 180.0, Math.PI * 0.42, { scale: 1.05, buoyant: true });
+  placeSamuraiShip(150.0, 180.0, Math.PI * 0.42, {
+    url: '/models/boats/samurai_dragon_boat.glb',
+    scale: 0.50,
+    keelOffset: -0.25,
+    buoyant: true,
+  });
   registerLightAnchor(129.0, 3.4, 137.0, 0xffaa48, 5.8, 24, 1.35);
   registerLightAnchor(129.0, 3.2, 166.0, 0xffaa48, 5.4, 22, 1.35);
 
@@ -5307,7 +5613,13 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   }
   addBoxVisual(-31.5, -24.5, 4.45, 4.70, 170.9, 177.5, matDarkWood, { tileSize: 2.0, solid: true });
   addJapaneseKawaraRoof(-28.0, 4.70, 174.2, 8.8, 8.8, { tiers: 2, openUpperGallery: true });
-  placeSamuraiShip(-54.0, 178.0, -Math.PI * 0.52, { scale: 1.08, buoyant: true });
+  placeSamuraiShip(-54.0, 178.0, -Math.PI * 0.52, {
+    url: '/models/ph_ship_pinnace/ship_pinnace_2k.gltf',
+    scale: 0.36,
+    keelOffset: -0.55,
+    buoyant: true,
+  });
+  placeGltfAsset('/models/boats/weathered_sampan.glb', { x: -34.5, y: -0.14, z: 165.0, rotY: 0.25, targetHeight: 1.35, collide: 'none' });
   registerLightAnchor(10.0, 3.4, 136.0, 0xffaa48, 5.8, 24, 1.35);
   registerLightAnchor(-28.0, 4.2, 174.2, 0xffaa48, 6.2, 26, 1.45);
 
@@ -5713,69 +6025,127 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   placeStandingLantern(69.6, 0.50, 273.0, { url: '/models/world/OutterLamp.glb', armDir: -1, postH: 2.5 });
   registerLightAnchor(68.0, 3.6, 283.0, 0xffaa48, 6.2, 28, 1.35);
 
-  // C. Offshore Sailing Fleet (Buoyant Samurai Galleons + 2K Dutch Medium Ocean Ships + Seabirds!)
-  placeSamuraiShip(-28.0, 268.0, 0.35, { scale: 1.4, buoyant: false });
+  // C. Offshore Sailing Fleet (East Asian Junks, Royal Dragon Barges, 2K Ship Pinnace & 2K Dutch Galleons + Seabirds!)
+  placeSamuraiShip(-28.0, 268.0, 0.35, { url: '/models/boats/chinese_junk.glb', targetHeight: 13.5, scale: 1.4, buoyant: false });
   placeSamuraiShip(162.0, 272.0, -0.45, { scale: 1.45, buoyant: false });
-  placeGltfAsset('/models/ph_dutch_ship_medium/dutch_ship_medium_2k.gltf', { x: 18.0, y: -0.15, z: 335.0, rotY: 0.55, scale: 1.12, collide: 'none' });
-  placeGltfAsset('/models/ph_dutch_ship_medium/dutch_ship_medium_2k.gltf', { x: 405.0, y: -0.15, z: 12.0, rotY: -0.35, scale: 1.12, collide: 'none' });
+  placeGltfAsset('/models/ph_dutch_ship_large_01/dutch_ship_large_01_2k.gltf', { x: 18.0, y: -0.25, z: 335.0, rotY: 0.55, scale: 0.85, collide: 'none' });
+  placeGltfAsset('/models/ph_ship_pinnace/ship_pinnace_2k.gltf', { x: 405.0, y: -0.20, z: 12.0, rotY: -0.35, scale: 0.88, collide: 'none' });
   placeGltfAsset('/models/ph_dutch_ship_medium/dutch_ship_medium_2k.gltf', { x: -325.0, y: -0.15, z: 48.0, rotY: 0.85, scale: 1.08, collide: 'none' });
   spawnBird({ mode: 'fly', cx: 20.0, cy: 14.0, cz: 230.0, radiusX: 24.0, radiusZ: 16.0, speed: 0.42, phase: 0.4, targetHeight: 0.48 });
   spawnBird({ mode: 'fly', cx: 124.0, cy: 15.0, cz: 235.0, radiusX: 22.0, radiusZ: 16.0, speed: 0.46, phase: 2.1, targetHeight: 0.48 });
 
-  // D. Drivable 2-Person Wooden Samurai Wasen Boats (`boats` array — boardable with [E] & navigable to the Ocean!)
+  // D. Drivable 2-Person High-Detail Boats (`boats` array — boardable with [E] & navigable to the Ocean!)
   const boats = [];
-  function createTwoPersonSamuraiBoat(cx, cz, yaw = 0, label = 'Samurai 2-Person Wasen Boat', withCompanion = false) {
+  const boatModelCache = new Map();
+  function loadNormalizedBoatHull(url, sx, sy, sz, rotY = 0, keelBaseY = -0.14) {
+    let p = boatModelCache.get(url);
+    if (!p) {
+      p = new Promise((resolve) => {
+        loader.load(
+          url,
+          (gltf) => {
+            try {
+              sanitizeGltfOnce(gltf, url);
+              resolve(gltf.scene);
+            } catch {
+              resolve(null);
+            }
+          },
+          undefined,
+          () => resolve(null)
+        );
+      });
+      boatModelCache.set(url, p);
+    }
+    return p.then((proto) => {
+      if (!proto) return null;
+      const clone = proto.clone(true);
+      const wrap = new THREE.Group();
+      const inner = new THREE.Group();
+      inner.add(clone);
+      inner.scale.set(sx, sy, sz);
+      inner.rotation.y = rotY;
+      inner.updateMatrixWorld(true);
+      const box = computeExactVertexBox3(inner);
+      const cxM = (box.min.x + box.max.x) * 0.5;
+      const czM = (box.min.z + box.max.z) * 0.5;
+      inner.position.set(-cxM, keelBaseY - box.min.y, -czM);
+      let castAssigned = false;
+      inner.traverse((ch) => {
+        if (ch.isMesh) {
+          ch.castShadow = !castAssigned;
+          castAssigned = true;
+          ch.receiveShadow = true;
+        }
+      });
+      wrap.add(inner);
+      return wrap;
+    });
+  }
+
+  const BOAT_PROFILES = {
+    rowboat: {
+      url: '/models/boats/wooden_rowboat.glb',
+      scale: [1.40, 1.04, 2.10],
+      rotY: 0,
+      keelBaseY: -0.14,
+      seatLocalZ: -0.76,
+      seatLocalY: 0.34,
+      compLocalZ: 0.58,
+      compLocalY: 0.34,
+      oarX: 0.74,
+      oarY: 0.44,
+      oarZ: -0.06,
+      lanternZ: 1.76,
+      lanternY: 0.52,
+      halfW: 0.82,
+      halfL: 1.98,
+    },
+    skiff: {
+      url: '/models/boats/river_skiff_boat.glb',
+      scale: [0.22, 0.19, 0.125],
+      rotY: 0,
+      keelBaseY: -0.15,
+      seatLocalZ: -1.36,
+      seatLocalY: 0.24,
+      compLocalZ: 1.32,
+      compLocalY: 0.24,
+      oarX: 0.72,
+      oarY: 0.36,
+      oarZ: -0.62,
+      lanternZ: 2.15,
+      lanternY: 0.44,
+      halfW: 0.78,
+      halfL: 2.35,
+    },
+    dragon: {
+      url: '/models/boats/samurai_dragon_boat.glb',
+      scale: [0.29, 0.26, 0.23],
+      rotY: 0,
+      keelBaseY: -0.15,
+      seatLocalZ: -1.42,
+      seatLocalY: 0.34,
+      compLocalZ: 1.12,
+      compLocalY: 0.34,
+      oarX: 0.82,
+      oarY: 0.44,
+      oarZ: -0.52,
+      lanternZ: 0,
+      lanternY: 0,
+      halfW: 0.88,
+      halfL: 2.55,
+    },
+  };
+
+  function createTwoPersonSamuraiBoat(cx, cz, yaw = 0, label = 'Samurai 2-Person Boat', withCompanion = false, style = 'rowboat') {
+    const prof = BOAT_PROFILES[style] || BOAT_PROFILES.rowboat;
     const g = new THREE.Group();
     g.name = `two-person-boat-${boats.length + 1}`;
-
-    // Planked cedar flat-bottomed Japanese Wasen hull + curved bow/stern prow
-    const hullFloor = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.14, 3.35), matBoatWood);
-    hullFloor.position.set(0, 0.05, 0);
-    hullFloor.castShadow = true;
-    hullFloor.receiveShadow = true;
-    const gunwaleL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 3.55), matBoatWood);
-    gunwaleL.position.set(-0.68, 0.22, 0);
-    gunwaleL.castShadow = true;
-    const gunwaleR = gunwaleL.clone();
-    gunwaleR.position.set(0.68, 0.22, 0);
-    // Crimson lacquer gunwale caps
-    const trimL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.07, 3.62), matCrimsonWood);
-    trimL.position.set(-0.68, 0.41, 0);
-    const trimR = trimL.clone();
-    trimR.position.set(0.68, 0.41, 0);
-    // Upturned tapered Bow Prow (+Z) & Transom Stern (-Z)
-    const bowWedge = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.72, 0.92, 4), matBoatWood);
-    bowWedge.rotation.x = Math.PI * 0.5;
-    bowWedge.rotation.y = Math.PI * 0.25;
-    bowWedge.scale.set(1.0, 1.0, 0.52);
-    bowWedge.position.set(0, 0.24, 2.02);
-    bowWedge.castShadow = true;
-    const bowCrest = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.32, 0.16), matBronzeGold);
-    bowCrest.position.set(0, 0.52, 2.38);
-    const sternWall = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.38, 0.16), matDarkWood);
-    sternWall.position.set(0, 0.24, -1.72);
-    // 2 Dedicated Thwart Bench Seats with woven Tatami seat mats (Stern Helmsman + Bow Passenger = 2 People!)
-    const seatMatMesh = (zPos) => {
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.08, 0.42), matDarkWood);
-      bench.position.set(0, 0.28, zPos);
-      bench.castShadow = true;
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.04, 0.34), matTatami);
-      pad.position.set(0, 0.33, zPos);
-      return [bench, pad];
-    };
-    const [sternBench, sternPad] = seatMatMesh(-0.78);
-    const [bowBench, bowPad] = seatMatMesh(0.76);
-    // Warm Bow Lantern
-    const lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.55, 8), matDarkWood);
-    lanternPost.position.set(0, 0.56, 1.62);
-    const lanternGlow = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffb84d }));
-    lanternGlow.position.set(0, 0.84, 1.62);
-    boatLanternMats.push(lanternGlow.material);
 
     // Twin Animated Wooden Oars mounted on port & starboard oarlocks
     const makeOar = (side) => {
       const pivot = new THREE.Group();
-      pivot.position.set(side * 0.72, 0.42, -0.20);
+      pivot.position.set(side * prof.oarX, prof.oarY, prof.oarZ);
       const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 8), matBronzeGold);
       pivot.add(pin);
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 1.85, 8), matBoatWood);
@@ -5789,13 +6159,20 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     };
     const oarL = makeOar(-1);
     const oarR = makeOar(1);
+    g.add(oarL, oarR);
 
-    g.add(hullFloor, gunwaleL, gunwaleR, trimL, trimR, bowWedge, bowCrest, sternWall, sternBench, sternPad, bowBench, bowPad, lanternPost, lanternGlow, oarL, oarR);
+    if (prof.lanternZ > 0) {
+      const lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.48, 8), matDarkWood);
+      lanternPost.position.set(0, prof.lanternY, prof.lanternZ);
+      const lanternGlow = new THREE.Mesh(new THREE.SphereGeometry(0.10, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffb84d }));
+      lanternGlow.position.set(0, prof.lanternY + 0.26, prof.lanternZ);
+      boatLanternMats.push(lanternGlow.material);
+      g.add(lanternPost, lanternGlow);
+    }
 
     if (withCompanion) {
-      // Friendly Samurai Companion / Ferry Traveler seated neatly on Bow Seat #2 (leaving Stern Seat #1 free for Player!)
       const comp = new THREE.Group();
-      comp.position.set(0, 0.35, 0.76);
+      comp.position.set(0, prof.compLocalY, prof.compLocalZ);
       comp.rotation.y = Math.PI;
       const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.58, 10), matCrimsonWood);
       robe.position.y = 0.28;
@@ -5807,6 +6184,11 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       g.add(comp);
     }
 
+    // Async mount high-detail 3D PBR Boat Hull GLB cleanly into boat group
+    loadNormalizedBoatHull(prof.url, prof.scale[0], prof.scale[1], prof.scale[2], prof.rotY, prof.keelBaseY).then((hullObj) => {
+      if (hullObj) g.add(hullObj);
+    });
+
     mapGroup.add(g);
     const body = floatingBodies.registerBody({
       mesh: g,
@@ -5814,8 +6196,8 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       x: cx,
       z: cz,
       yaw,
-      halfW: 0.78,
-      halfL: 1.95,
+      halfW: prof.halfW,
+      halfL: prof.halfL,
       probeRadius: 0.24,
       buoyancyStrength: 34.0,
       linearDamp: 0.90,
@@ -5828,14 +6210,14 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       body,
       oarL,
       oarR,
-      seatLocalZ: -0.78,
-      seatLocalY: 0.35,
+      seatLocalZ: prof.seatLocalZ,
+      seatLocalY: prof.seatLocalY,
       rowPhase: 0,
       vx: 0,
       vz: 0,
       occupied: false,
-      halfW: 0.78,
-      halfL: 1.95,
+      halfW: prof.halfW,
+      halfL: prof.halfL,
       homeX: cx,
       homeZ: cz,
       homeYaw: yaw,
@@ -5844,17 +6226,20 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     return rec;
   }
 
-  // Moor 10 Drivable 2-Person Boats across connected Lakes, Canals & Harbors (ready to sail out to Sea!)
-  createTwoPersonSamuraiBoat(18.6, 4.0, Math.PI * 0.5, 'Lotus Lake 2-Person Skiff', true);
-  createTwoPersonSamuraiBoat(41.2, 16.5, Math.PI, 'East River Pier 2-Person Boat', false);
-  createTwoPersonSamuraiBoat(71.5, 22.5, Math.PI * 0.32, 'East Harbor Wharf 2-Person Boat', false);
-  createTwoPersonSamuraiBoat(135.5, -7.0, -Math.PI * 0.5, 'Palace Koi Canal 2-Person Boat', false);
-  createTwoPersonSamuraiBoat(24.0, 95.0, Math.PI, 'Southern Jade Lake 2-Person Skiff', true);
-  createTwoPersonSamuraiBoat(46.0, 96.0, Math.PI * 0.85, 'Jade Market Quay 2-Person Boat', false);
-  createTwoPersonSamuraiBoat(158.0, 84.0, Math.PI, 'SE Naval Cove 2-Person Boat', false);
-  createTwoPersonSamuraiBoat(64.0, 163.5, Math.PI * 0.12, 'Grand Harbour 2-Person Ferry', true);
-  createTwoPersonSamuraiBoat(-21.5, 166.5, -Math.PI * 0.18, 'West Lighthouse 2-Person Boat', false);
-  createTwoPersonSamuraiBoat(-93.5, -11.0, Math.PI, 'West Onsen Lake 2-Person Boat', false);
+  // Moor 10 Drivable 2-Person High-Detail Boats across connected Lakes, Canals & Harbors (ready to sail out to Sea!)
+  createTwoPersonSamuraiBoat(18.6, 4.0, Math.PI * 0.5, 'Lotus Lake 2-Person Rowboat', true, 'rowboat');
+  createTwoPersonSamuraiBoat(41.2, 16.5, Math.PI, 'East River Pier 2-Person Skiff', false, 'skiff');
+  createTwoPersonSamuraiBoat(71.5, 22.5, Math.PI * 0.32, 'East Harbor Wharf 2-Person Rowboat', false, 'rowboat');
+  createTwoPersonSamuraiBoat(135.5, -7.0, -Math.PI * 0.5, 'Palace Koi Canal 2-Person Rowboat', false, 'rowboat');
+  createTwoPersonSamuraiBoat(24.0, 95.0, Math.PI, 'Southern Jade Lake 2-Person Skiff', true, 'skiff');
+  createTwoPersonSamuraiBoat(46.0, 96.0, Math.PI * 0.85, 'Jade Market Quay 2-Person Rowboat', false, 'rowboat');
+  createTwoPersonSamuraiBoat(158.0, 84.0, Math.PI, 'SE Naval Cove 2-Person Rowboat', false, 'rowboat');
+  createTwoPersonSamuraiBoat(64.0, 163.5, Math.PI * 0.12, 'Grand Harbour 2-Person Dragon Ferry', true, 'dragon');
+  createTwoPersonSamuraiBoat(-21.5, 166.5, -Math.PI * 0.18, 'West Lighthouse 2-Person Rowboat', false, 'rowboat');
+  createTwoPersonSamuraiBoat(-93.5, -11.0, Math.PI, 'West Onsen Lake 2-Person Rowboat', false, 'rowboat');
+  // Scenic moored riverboat props along canals/piers
+  placeGltfAsset('/models/boats/weathered_sampan.glb', { x: 44.5, y: -0.14, z: 19.5, rotY: 0.25, targetHeight: 1.35, collide: 'none' });
+  placeGltfAsset('/models/boats/wooden_sampan.glb', { x: -84.0, y: -0.12, z: -18.5, rotY: -0.6, targetHeight: 1.35, collide: 'none' });
 
   // -------------------------------------------------------
   // 11. 36 SHRINE VALLEY BEACONS & 29 PRACTICE TARGETS
@@ -5914,7 +6299,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     });
     const pole = new THREE.Mesh(poleGeom, poleMat);
     pole.position.y = 1.25;
-    pole.castShadow = true;
+    pole.castShadow = false;
     group.add(pole);
 
     const tipMat = new THREE.MeshStandardMaterial({
@@ -5989,7 +6374,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
     const stand = new THREE.Mesh(standGeom, matStoneBlock);
     stand.position.y = 0.425;
-    stand.castShadow = true;
+    stand.castShadow = false;
     group.add(stand);
 
     const coreMat = new THREE.MeshStandardMaterial({
@@ -6001,7 +6386,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     });
     const core = new THREE.Mesh(coreGeom, coreMat);
     core.position.y = 1.28;
-    core.castShadow = true;
+    core.castShadow = false;
     group.add(core);
 
     mapGroup.add(group);
@@ -6043,6 +6428,53 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     { minX: -680.0, maxX: -244.0, minZ: -224.0, maxZ: 204.0, surfaceY: 0.02, currentX: 0.08, currentZ: 0.12 },
     { minX: 326.0, maxX: 760.0, minZ: -224.0, maxZ: 204.0, surfaceY: 0.02, currentX: -0.08, currentZ: 0.12 },
   ];
+
+  // Recompute per-vertex shore foam distance against the union of ALL water zones so adjacent river/lake/harbor/ocean planes have zero internal foam dividers!
+  {
+    const isInWaterUnion = (wx, wz) => {
+      for (let i = 0; i < waterZones.length; i++) {
+        const w = waterZones[i];
+        if (wx >= w.minX - 0.04 && wx <= w.maxX + 0.04 && wz >= w.minZ - 0.04 && wz <= w.maxZ + 0.04) return true;
+      }
+      return false;
+    };
+    const dirs = 8;
+    const dirCos = new Float32Array(dirs);
+    const dirSin = new Float32Array(dirs);
+    for (let d = 0; d < dirs; d++) {
+      const ang = (d / dirs) * Math.PI * 2;
+      dirCos[d] = Math.cos(ang);
+      dirSin[d] = Math.sin(ang);
+    }
+    const probeRadii = [0.18, 0.45, 0.85, 1.35];
+    for (let ri = 0; ri < waterPlaneRecs.length; ri++) {
+      const rec = waterPlaneRecs[ri];
+      const posAttr = rec.geom.attributes.position;
+      const shoreAttr = rec.geom.attributes.aShoreDist;
+      const count = posAttr.count;
+      for (let i = 0; i < count; i++) {
+        const wx = posAttr.getX(i) + rec.cx;
+        const wz = posAttr.getZ(i) + rec.cz;
+        let minShore = 2.4;
+        for (let rIdx = 0; rIdx < probeRadii.length; rIdx++) {
+          const rad = probeRadii[rIdx];
+          let hitDry = false;
+          for (let d = 0; d < dirs; d++) {
+            if (!isInWaterUnion(wx + dirCos[d] * rad, wz + dirSin[d] * rad)) {
+              hitDry = true;
+              break;
+            }
+          }
+          if (hitDry) {
+            minShore = rad;
+            break;
+          }
+        }
+        shoreAttr.setX(i, minShore);
+      }
+      shoreAttr.needsUpdate = true;
+    }
+  }
 
   // Populate warm glowing street lamps along any dark road curbs, bridges & unlit houses (strictly dry, clear of roads/doors/water)
   {
@@ -6281,6 +6713,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       if (patch < -0.25 && rk < 0.72) continue;
       const species = Math.min(3, Math.floor(rk * 4));
       const secObj = getTargetChunk(x, z);
+      noteSectorBounds(secObj, x, z, true);
       const key = `${species}|${secObj.name}`;
       let list = sectorFoliageBuckets.get(key);
       if (!list) {
@@ -6355,6 +6788,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
           }
           im.instanceMatrix.needsUpdate = true;
           if (im.instanceColor) im.instanceColor.needsUpdate = true;
+          im.computeBoundingSphere();
           im.matrixAutoUpdate = false;
           im.updateMatrix();
           bucket.secObj.detailGroup.add(im);
@@ -6423,6 +6857,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         const rTint = new THREE.Color();
         for (let i = 0; i < filtered.length; i++) {
           const [px, py, pz, ry, sj, cm] = filtered[i];
+          noteSectorBounds(westSec, px, pz, true);
           const sc = baseScale * sj;
           rDummy.position.set(px, py, pz);
           rDummy.rotation.set(0, ry, 0);
@@ -6434,6 +6869,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         }
         rIm.instanceMatrix.needsUpdate = true;
         if (rIm.instanceColor) rIm.instanceColor.needsUpdate = true;
+        rIm.computeBoundingSphere();
         rIm.matrixAutoUpdate = false;
         rIm.updateMatrix();
         westSec.detailGroup.add(rIm);
@@ -6603,12 +7039,23 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
         if (!s.loaded && distSq <= s.streamRadius * s.streamRadius) {
           activateChunk(s);
         }
-        const visR = freeCamActive ? Math.max(220, (s.visRadius || 100) + 120) : (s.visRadius || 90);
-        s.group.visible = distSq <= visR * visR;
+        const gdx = focusX < s.minX ? s.minX - focusX : focusX > s.maxX ? focusX - s.maxX : 0;
+        const gdz = focusZ < s.minZ ? s.minZ - focusZ : focusZ > s.maxZ ? focusZ - s.maxZ : 0;
+        const gLimit = freeCamActive ? 220 : 52;
+        s.group.visible = gdx * gdx + gdz * gdz <= gLimit * gLimit;
         if (s.group.visible && s.detailGroup) {
-          const detR = freeCamActive ? 74 : 36;
-          s.detailGroup.visible = distSq <= detR * detR;
+          const ddx = focusX < s.detMinX ? s.detMinX - focusX : focusX > s.detMaxX ? focusX - s.detMaxX : 0;
+          const ddz = focusZ < s.detMinZ ? s.detMinZ - focusZ : focusZ > s.detMaxZ ? focusZ - s.detMaxZ : 0;
+          const dLimit = freeCamActive ? 85 : 22;
+          s.detailGroup.visible = ddx * ddx + ddz * ddz <= dLimit * dLimit;
         }
+      }
+      const boatVisR2 = freeCamActive ? 260 * 260 : 72 * 72;
+      for (let i = 0; i < boats.length; i++) {
+        const bt = boats[i];
+        const dx = focusX - bt.body.x;
+        const dz = focusZ - bt.body.z;
+        bt.group.visible = dx * dx + dz * dz <= boatVisR2;
       }
       // Assign 6 pooled PointLights to closest active light anchors (bright warm pools at dusk/night!)
       const best = [];
@@ -6651,6 +7098,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
   return {
     mapGroup,
     colliders,
+    canopyOccluders,
     waterZones,
     boats,
     beacons,
@@ -6707,24 +7155,41 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
       matWater.needsUpdate = true;
     },
     setTimeLighting: (() => {
-      const cWaterDeepDay = new THREE.Color(0x0d4254);
+      const cWaterDeepDay = new THREE.Color(0x115262);
       const cWaterDeepDusk = new THREE.Color(0x1f2b3a);
-      const cWaterDeepNight = new THREE.Color(0x050e1c);
-      const cWaterReflDay = new THREE.Color(0x7abdd9);
-      const cWaterReflDusk = new THREE.Color(0xe07b42);
-      const cWaterReflNight = new THREE.Color(0x13243f);
-      const cOceanDeepDay = new THREE.Color(0x082e47);
-      const cOceanDeepNight = new THREE.Color(0x030a16);
-      const cOceanShallowDay = new THREE.Color(0x135968);
-      const cOceanShallowNight = new THREE.Color(0x081a2e);
-      const cOceanReflDay = new THREE.Color(0x6ba3c2);
+      const cWaterDeepNight = new THREE.Color(0x061222);
+      const cWaterReflDay = new THREE.Color(0x6da6c5);
+      const cWaterReflDusk = new THREE.Color(0xd6743f);
+      const cWaterReflNight = new THREE.Color(0x0e1d36);
+      const cOceanDeepDay = new THREE.Color(0x09354b);
+      const cOceanDeepNight = new THREE.Color(0x040e1c);
+      const cOceanShallowDay = new THREE.Color(0x115262);
+      const cOceanShallowNight = new THREE.Color(0x061222);
+      const cOceanReflDay = new THREE.Color(0x6da6c5);
       const cOceanReflDusk = new THREE.Color(0xd6743f);
       const cOceanReflNight = new THREE.Color(0x0e1d36);
       const cSpecDay = new THREE.Color(0xf2ebd1);
       const cSpecDusk = new THREE.Color(0xff9b4a);
       const cSpecNight = new THREE.Color(0x88b4f8);
+      let lastNightGlow = -1;
+      let lastDuskFactor = -1;
       return ({ nightGlow = 0, duskFactor = 0, sunDir = null } = {}) => {
-        nightGlowFactor = THREE.MathUtils.clamp(nightGlow, 0, 1);
+        const clampedGlow = THREE.MathUtils.clamp(nightGlow, 0, 1);
+        const sunChanged = sunDir && (
+          Math.abs(sunDir.x - waterUniforms.uWaterSunDir.value.x) > 0.002 ||
+          Math.abs(sunDir.y - waterUniforms.uWaterSunDir.value.y) > 0.002 ||
+          Math.abs(sunDir.z - waterUniforms.uWaterSunDir.value.z) > 0.002
+        );
+        if (
+          Math.abs(clampedGlow - lastNightGlow) < 0.0025 &&
+          Math.abs(duskFactor - lastDuskFactor) < 0.0025 &&
+          !sunChanged
+        ) {
+          return;
+        }
+        lastNightGlow = clampedGlow;
+        lastDuskFactor = duskFactor;
+        nightGlowFactor = clampedGlow;
         matLampBulb.emissiveIntensity = 0.16 + 3.6 * nightGlowFactor;
         matLanternPaper.emissiveIntensity = 0.10 + 2.35 * nightGlowFactor;
         matLampHalo.opacity = 0.34 * nightGlowFactor;
