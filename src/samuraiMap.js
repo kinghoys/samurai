@@ -742,7 +742,7 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     if (randomStart && clip.duration > 0.05) {
       mixer.setTime(Math.random() * clip.duration);
     }
-    activeMixers.push({ obj, mixer });
+    activeMixers.push({ obj, mixer, visCached: true });
     return mixer;
   }
 
@@ -6926,8 +6926,89 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     staticBoxBatches.length = 0;
   }
 
+  // Second pass: recursively merge static meshes inside nested architecture/prop Groups per sector container
+  {
+    const matIds = new WeakMap();
+    let nextMatId = 1;
+    const dynamicSkip = new Set();
+    for (let i = 0; i < beacons.length; i++) dynamicSkip.add(beacons[i].group || beacons[i]);
+    for (let i = 0; i < targets.length; i++) dynamicSkip.add(targets[i].group || targets[i]);
+    for (let i = 0; i < boats.length; i++) dynamicSkip.add(boats[i].group);
+    for (let i = 0; i < canopyOccluders.length; i++) dynamicSkip.add(canopyOccluders[i]);
+
+    const invContainer = new THREE.Matrix4();
+    const relMatrix = new THREE.Matrix4();
+    const mergeStaticContainer = (container, skipChildGroup = null) => {
+      if (!container) return;
+      container.updateMatrixWorld(true);
+      invContainer.copy(container.matrixWorld).invert();
+      const buckets = new Map();
+      const walk = (node) => {
+        if (!node || node === skipChildGroup || dynamicSkip.has(node)) return;
+        if (node.userData?.noMerge || node.userData?.dynamic) return;
+        if (node.isMesh) {
+          if (node.isInstancedMesh || node.isSkinnedMesh) return;
+          const g = node.geometry;
+          if (!g || !g.attributes?.position || !g.attributes?.normal || !g.attributes?.uv || Array.isArray(node.material)) return;
+          if (/water|beacon|target|mist|petal|lamp|glow|flame|fire|boat|oar/i.test(node.name || '')) return;
+          let mid = matIds.get(node.material);
+          if (!mid) {
+            mid = nextMatId++;
+            matIds.set(node.material, mid);
+          }
+          const key = `${mid}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}`;
+          let list = buckets.get(key);
+          if (!list) {
+            list = { material: node.material, castSh: node.castShadow, recSh: node.receiveShadow, items: [] };
+            buckets.set(key, list);
+          }
+          list.items.push(node);
+        }
+        const ch = node.children;
+        for (let i = 0; i < ch.length; i++) walk(ch[i]);
+      };
+      for (let i = 0; i < container.children.length; i++) walk(container.children[i]);
+
+      for (const b of buckets.values()) {
+        if (b.items.length < 2) continue;
+        const geoms = [];
+        for (let i = 0; i < b.items.length; i++) {
+          const item = b.items[i];
+          relMatrix.multiplyMatrices(invContainer, item.matrixWorld);
+          const norm = deinterleaveAndNormalizeGeom(item.geometry, relMatrix, ['position', 'normal', 'uv']);
+          if (norm) geoms.push(norm);
+        }
+        if (geoms.length === b.items.length) {
+          const merged = mergeGeometries(geoms, false);
+          if (merged) {
+            for (let i = 0; i < b.items.length; i++) {
+              const it = b.items[i];
+              const p = it.parent;
+              p?.remove(it);
+              if (p && p !== container && p !== skipChildGroup && p.children.length === 0 && !dynamicSkip.has(p)) {
+                p.parent?.remove(p);
+              }
+              it.geometry?.dispose();
+            }
+            const outMesh = new THREE.Mesh(merged, b.material);
+            outMesh.castShadow = b.castSh;
+            outMesh.receiveShadow = b.recSh;
+            outMesh.matrixAutoUpdate = false;
+            outMesh.updateMatrix();
+            container.add(outMesh);
+          }
+        }
+        for (let i = 0; i < geoms.length; i++) geoms[i].dispose();
+      }
+    };
+    for (let i = 0; i < sectors.length; i++) {
+      mergeStaticContainer(sectors[i].group, sectors[i].detailGroup);
+      mergeStaticContainer(sectors[i].detailGroup, null);
+    }
+  }
+
   // Atmospheric Drifting Cherry Blossom (Sakura) Petals around active focus (1 single InstancedMesh draw call!)
-  const PETAL_COUNT = 84;
+  const PETAL_COUNT = 44;
   const petalMesh = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(0.11, 0.075),
     new THREE.MeshBasicMaterial({ color: 0xffb8d4, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
@@ -6948,29 +7029,38 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
 
   let cullTimer = 0;
   let wildlifeLodTick = 0;
+  let petalTick = 0;
+  let pumpSortTick = 0;
 
   function update(dt, focusX = 0, focusZ = 22, isGameplay = false, freeCamActive = false, isMoving = false) {
     isGameplayStream = isGameplay;
     const budget = inQueueBudgetMs(isGameplay, dt);
     const tFrame = performance.now();
-    const didTex = (isGameplay && (dt > 0.025 || isMoving)) ? false : flushTexUpload(isGameplay ? 1 : 6);
+    const skipStreamWork = isGameplay && (isMoving || dt > 0.0175);
+    const didTex = skipStreamWork ? false : flushTexUpload(isGameplay ? 1 : 6);
     const remainBudget = Math.max(0.4, budget - (performance.now() - tFrame));
-    const didMount = flushMountQueue(remainBudget, isGameplay);
-    pumpDeferredQueue(focusX, focusZ, isGameplay, isMoving);
+    const didMount = skipStreamWork ? false : flushMountQueue(remainBudget, isGameplay);
+    pumpSortTick = (pumpSortTick + 1) & 3;
+    if (!skipStreamWork && pumpSortTick === 0) {
+      pumpDeferredQueue(focusX, focusZ, isGameplay, isMoving);
+    }
     waterUniforms.uWaterTime.value += dt;
     floatingBodies.step(dt, waterUniforms.uWaterTime.value);
     const wt = waterUniforms.uWaterTime.value;
-    for (let i = 0; i < PETAL_COUNT; i++) {
-      const p = petalSeeds[i];
-      const px = focusX + p.ox + Math.sin(wt * p.spd + p.ph) * 2.4;
-      const pz = focusZ + p.oz + Math.cos(wt * p.spd * 0.8 + p.ph) * 2.4;
-      const py = 0.5 + ((p.oy - wt * 0.55) % 8.0 + 8.0) % 8.0;
-      petalDummy.position.set(px, py, pz);
-      petalDummy.rotation.set(wt * 1.4 + p.ph, wt * 0.9 + i, wt * 1.1);
-      petalDummy.updateMatrix();
-      petalMesh.setMatrixAt(i, petalDummy.matrix);
+    petalTick = (petalTick + 1) & 1;
+    if (petalTick === 0) {
+      for (let i = 0; i < PETAL_COUNT; i++) {
+        const p = petalSeeds[i];
+        const px = focusX + p.ox + Math.sin(wt * p.spd + p.ph) * 2.4;
+        const pz = focusZ + p.oz + Math.cos(wt * p.spd * 0.8 + p.ph) * 2.4;
+        const py = 0.5 + ((p.oy - wt * 0.55) % 8.0 + 8.0) % 8.0;
+        petalDummy.position.set(px, py, pz);
+        petalDummy.rotation.set(wt * 1.4 + p.ph, wt * 0.9 + i, wt * 1.1);
+        petalDummy.updateMatrix();
+        petalMesh.setMatrixAt(i, petalDummy.matrix);
+      }
+      petalMesh.instanceMatrix.needsUpdate = true;
     }
-    petalMesh.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < swimmingFish.length; i++) {
       const f = swimmingFish[i];
       if (!f.obj.visible) continue;
@@ -7001,18 +7091,12 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
     wildlifeLodTick = (wildlifeLodTick + 1) % 3;
     for (let i = 0; i < activeMixers.length; i++) {
       const m = activeMixers[i];
-      let vis = m.obj.visible;
-      let p = m.obj.parent;
-      while (vis && p && p !== mapGroup) {
-        vis = p.visible;
-        p = p.parent;
-      }
-      if (!vis) continue;
+      if (!m.visCached) continue;
       const mdx = focusX - m.obj.position.x;
       const mdz = focusZ - m.obj.position.z;
       const mDistSq = mdx * mdx + mdz * mdz;
-      if (mDistSq > 85 * 85) continue;
-      if (mDistSq > 45 * 45) {
+      if (mDistSq > 44 * 44) continue;
+      if (mDistSq > 26 * 26) {
         m.accum = (m.accum || 0) + animDt;
         if (wildlifeLodTick === i % 3) {
           m.mixer.update(Math.min(m.accum, 0.12));
@@ -7049,6 +7133,16 @@ export function buildSamuraiMap(scene, maxAnisotropy = 8, { onColliderAdded, onW
           const dLimit = freeCamActive ? 85 : 22;
           s.detailGroup.visible = ddx * ddx + ddz * ddz <= dLimit * dLimit;
         }
+      }
+      for (let i = 0; i < activeMixers.length; i++) {
+        const m = activeMixers[i];
+        let vis = m.obj.visible;
+        let p = m.obj.parent;
+        while (vis && p && p !== mapGroup) {
+          vis = p.visible;
+          p = p.parent;
+        }
+        m.visCached = vis;
       }
       const boatVisR2 = freeCamActive ? 260 * 260 : 72 * 72;
       for (let i = 0; i < boats.length; i++) {

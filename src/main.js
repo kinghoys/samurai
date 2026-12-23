@@ -4,7 +4,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildWorld } from './world.js';
 import { buildSamuraiMap } from './samuraiMap.js';
 import { buildTestPlaneMap } from './testPlaneMap.js';
-import { CHARACTER_VARIANTS, getCharacterVariantInfo, getGlobalAnimMode, setGlobalAnimMode } from './fbxCharacters.js';
+import { CHARACTER_VARIANTS, getCharacterVariantInfo, getGlobalAnimMode, setFbxCompileContext, setGlobalAnimMode } from './fbxCharacters.js';
 import { createCharacter } from './character.js';
 import {
   FIXED_DT,
@@ -127,6 +127,12 @@ const skyDome = new THREE.Mesh(
         return sum;
       }
 
+      float fbm2(vec2 p) {
+        float sum = 0.55 * noise2(p);
+        p = CLOUD_ROT * p * 2.08 + vec2(13.1, 7.7);
+        return sum + 0.30 * noise2(p);
+      }
+
       void main() {
         vec3 d = normalize(vWorldDir);
         vec3 sDir = normalize(uSunDir);
@@ -158,39 +164,36 @@ const skyDome = new THREE.Mesh(
           vec3 mRight = normalize(cross(upRef, mDir));
           vec3 mUp = cross(mDir, mRight);
           vec2 mUv = vec2(dot(d, mRight), dot(d, mUp)) * 16.5;
-          float maria = fbm3(mUv * 1.45 + vec2(2.3, 5.1));
+          float maria = fbm2(mUv * 1.45 + vec2(2.3, 5.1));
           float limb = smoothstep(0.9964, 0.9984, moonAmt);
           vec3 moonSurf = mix(vec3(0.60, 0.67, 0.78), vec3(0.98, 0.98, 1.02), smoothstep(0.32, 0.68, maria));
           col = mix(col, moonSurf * (0.72 + 0.28 * limb), moonDisc * moonVis);
         }
         col += vec3(0.62, 0.76, 1.0) * moonGlow * moonVis;
 
-        // 3. Procedural Two-Layer Cumulus & Cirrus Clouds (masked before stars or blended smoothly!)
+        // 3. Procedural Two-Layer Cumulus & Cirrus Clouds (fast 7-tap fbm above horizon)
         float cloudAlpha = 0.0;
         vec3 cloudFinal = vec3(0.0);
-        if (d.y > -0.015) {
-          float cloudAlt = max(d.y, 0.0) + 0.16;
+        if (d.y > 0.0) {
+          float cloudAlt = d.y + 0.16;
           vec2 cUv = d.xz / cloudAlt;
 
-          // Primary puffy cumulus deck with domain warp
           vec2 warp = vec2(
-            fbm3(cUv * 0.55 + vec2(uTime * 0.007, 1.4)),
-            fbm3(cUv * 0.55 + vec2(4.7, -uTime * 0.006))
-          ) * 0.42;
+            noise2(cUv * 0.55 + vec2(uTime * 0.007, 1.4)),
+            noise2(cUv * 0.55 + vec2(4.7, -uTime * 0.006))
+          ) * 0.36;
           vec2 cumUv = cUv * 0.82 + warp + vec2(uTime * 0.011, uTime * 0.004);
           float cDensity = fbm3(cumUv);
           float cumCov = smoothstep(0.41, 0.78, cDensity);
 
-          // Cheap directional self-shadowing & sunlit cloud rim offset
           vec2 lightOff = (uNightFactor > 0.5 ? mDir.xz : sDir.xz) * 0.18;
-          float cLitSample = fbm3(cumUv + lightOff);
+          float cLitSample = fbm2(cumUv + lightOff);
           float cloudShade = clamp((cDensity - cLitSample) * 2.4 + 0.58, 0.15, 1.0);
 
-          // High-altitude wispy cirrus streaks overhead
           vec2 cirUv = cUv * vec2(1.85, 0.92) + vec2(uTime * 0.017, -uTime * 0.006);
-          float cirCov = smoothstep(0.54, 0.84, fbm3(cirUv)) * 0.42;
+          float cirCov = smoothstep(0.50, 0.80, fbm2(cirUv)) * 0.40;
 
-          float horizonFade = smoothstep(-0.015, 0.13, d.y);
+          float horizonFade = smoothstep(0.0, 0.14, d.y);
           cloudAlpha = clamp((cumCov + cirCov * (1.0 - cumCov * 0.70)) * horizonFade, 0.0, 0.92);
 
           // Cloud palette synced with Day -> Dusk/Dawn -> Night
@@ -259,6 +262,7 @@ const camera = new THREE.PerspectiveCamera(
 );
 camera.rotation.order = 'YXZ';
 scene.add(camera);
+setFbxCompileContext(renderer, scene, camera);
 
 // Balanced natural afternoon sunlight + sky/ground fill
 const hemiLight = new THREE.HemisphereLight(0xd6ecff, 0x4f4638, 0.78);
@@ -3166,6 +3170,13 @@ renderer.setAnimationLoop(() => {
         const applyMeleeHit = (h) => {
           sound.playSwordHit();
           refreshAirCombat(player, currentWeapon);
+          if (h.blocked) {
+            vfx.spawnRing(h.x, h.y - 0.5, h.z, { color: 0x38bdf8, startScale: 0.35, endScale: 2.6, life: 0.24 });
+            vfx.spawnSparks(h.x, h.y, h.z, { count: 16, color: 0x38bdf8, speed: 6.5, up: 3.0, life: 0.3 });
+            hitStopTimer = 0.035;
+            camState.trauma = Math.min(0.32, camState.trauma + 0.14);
+            return;
+          }
           vfx.spawnInkSplash(h.x, h.y, h.z, h.finisher ? 18 : 10, 0x0b0e14);
           vfx.swirlBlossoms(h.x, h.y, h.z, h.finisher ? 2.2 : 1.1);
           if (h.finisher) {
@@ -3880,9 +3891,9 @@ renderer.setAnimationLoop(() => {
   // Rate-limit directional shadow re-renders using 6-texel snapping to keep traversal buttery-smooth
   shadowTick = (shadowTick + 1) % 60;
   if (shadowMinCooldown > 0) shadowMinCooldown--;
-  const animStride = perfStats.fps < 50 ? 28 : 18;
+  const animStride = perfStats.fps < 50 ? 34 : 24;
   if (settings.shadows && !chunkBusy) {
-    const texelStep = (40 / 768) * 6;
+    const texelStep = (40 / 768) * 8;
     const shX = freeCam.enabled ? freeCam.x : rx;
     const shY = freeCam.enabled ? Math.min(ry, Math.max(0, freeCam.y - 6)) : ry;
     const shZ = freeCam.enabled ? freeCam.z : rz;
@@ -3890,11 +3901,11 @@ renderer.setAnimationLoop(() => {
     const sySnap = Math.round(shY / texelStep) * texelStep;
     const szSnap = Math.round(shZ / texelStep) * texelStep;
     const moved = sxSnap !== lastShadowSnapX || szSnap !== lastShadowSnapZ;
-    const timed = inHomeScreen ? shadowTick % 18 === 0 : shadowTick % animStride === 0;
+    const timed = inHomeScreen ? shadowTick % 24 === 0 : shadowTick % animStride === 0;
     if ((moved && shadowMinCooldown <= 0) || timed) {
       lastShadowSnapX = sxSnap;
       lastShadowSnapZ = szSnap;
-      shadowMinCooldown = freeCam.enabled ? 8 : 12;
+      shadowMinCooldown = freeCam.enabled ? 10 : 16;
       sun.target.position.set(sxSnap, sySnap, szSnap);
       sun.position.set(sxSnap + sunOffset.x, sySnap + sunOffset.y, szSnap + sunOffset.z);
       renderer.shadowMap.needsUpdate = true;
@@ -3924,11 +3935,17 @@ renderer.setAnimationLoop(() => {
       perfStats.totalChunks = st.totalChunks;
       perfStats.deferredAssets = st.deferredAssets;
     }
-    // Step down resolution slightly only under sustained gameplay frame drops (<38 FPS)
-    if (!inHomeScreen && !settingsOpen && avgMs > 26 && currentPixelRatio > 0.80) {
-      currentPixelRatio = Math.max(0.80, +(currentPixelRatio - 0.1).toFixed(2));
-      renderer.setPixelRatio(currentPixelRatio);
-      pipeline.setSize(window.innerWidth, window.innerHeight, currentPixelRatio);
+    // Dynamically pace resolution under load (<50 FPS) and restore toward native 1.0 when smooth
+    if (!inHomeScreen && !settingsOpen) {
+      if (avgMs > 20 && currentPixelRatio > 0.78) {
+        currentPixelRatio = Math.max(0.78, +(currentPixelRatio - 0.08).toFixed(2));
+        renderer.setPixelRatio(currentPixelRatio);
+        pipeline.setSize(window.innerWidth, window.innerHeight, currentPixelRatio);
+      } else if (avgMs < 13.5 && currentPixelRatio < 1.0) {
+        currentPixelRatio = Math.min(1.0, +(currentPixelRatio + 0.08).toFixed(2));
+        renderer.setPixelRatio(currentPixelRatio);
+        pipeline.setSize(window.innerWidth, window.innerHeight, currentPixelRatio);
+      }
     }
     perfAccumMs = 0;
     perfFrames = 0;

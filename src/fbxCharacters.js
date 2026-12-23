@@ -30,14 +30,31 @@ const gltfLoader = new GLTFLoader();
 const texLoader = new THREE.TextureLoader();
 const textureCache = new Map();
 const protoCache = new Map();
+let _prewarmRenderer = null;
+let _prewarmScene = null;
+let _prewarmCamera = null;
+
+export function setFbxCompileContext(renderer, scene, camera) {
+  _prewarmRenderer = renderer || null;
+  _prewarmScene = scene || null;
+  _prewarmCamera = camera || null;
+}
 
 function loadTex(url, isSrgb = true) {
   const key = `${url}|${isSrgb ? 1 : 0}`;
   if (textureCache.has(key)) return textureCache.get(key);
-  const t = texLoader.load(url);
+  const t = texLoader.load(url, (loaded) => {
+    if (_prewarmRenderer?.initTexture && !loaded.__gpuReady) {
+      try {
+        _prewarmRenderer.initTexture(loaded);
+        loaded.__gpuReady = true;
+      } catch {}
+    }
+  });
   t.colorSpace = isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
   textureCache.set(key, t);
   return t;
 }
@@ -73,16 +90,168 @@ const WANTED_KAYKIT_CLIPS = new Set([
   'Running_B',
   'Jump_Idle',
   'Crouching',
+  'Dodge_Backward',
+  'Dodge_Left',
+  'Dodge_Right',
   'Melee_1H_Attack_Slice_Diagonal',
+  'Melee_1H_Attack_Slice_Horizontal',
   'Melee_1H_Attack_Chop',
+  'Melee_1H_Attack_Jump_Chop',
+  'Melee_1H_Attack_Stab',
+  'Melee_2H_Idle',
   'Melee_2H_Attack_Chop',
+  'Melee_2H_Attack_Slice',
   'Melee_2H_Attack_Spin',
+  'Melee_2H_Attack_Spinning',
+  'Melee_2H_Attack_Stab',
+  'Melee_Dualwield_Attack_Chop',
+  'Melee_Dualwield_Attack_Slice',
+  'Melee_Dualwield_Attack_Stab',
+  'Melee_Unarmed_Idle',
+  'Melee_Unarmed_Attack_Kick',
+  'Melee_Unarmed_Attack_Punch_A',
+  'Melee_Block',
+  'Melee_Block_Attack',
+  'Melee_Block_Hit',
   'Melee_Blocking',
   'Ranged_Bow_Idle',
   'Ranged_Bow_Aiming_Idle',
   'Ranged_Bow_Release',
   'Hit_A',
 ]);
+
+// Quaternius Universal Animation Library 1 & 2 (Unreal-Godot Mannequin standard rig)
+const UAL_BONE_MAP = {
+  hips: 'pelvis',
+  spine: 'spine_01',
+  chest: 'spine_03',
+  neck: 'neck_01',
+  head: 'Head',
+  upperArmL: 'upperarm_l',
+  forearmL: 'lowerarm_l',
+  wristL: 'hand_l',
+  upperArmR: 'upperarm_r',
+  forearmR: 'lowerarm_r',
+  wristR: 'hand_r',
+  thighL: 'thigh_l',
+  kneeL: 'calf_l',
+  ankleL: 'foot_l',
+  thighR: 'thigh_r',
+  kneeR: 'calf_r',
+  ankleR: 'foot_r',
+};
+const WANTED_UAL_CLIPS = new Set([
+  'Idle_Loop',
+  'Idle_FoldArms_Loop',
+  'Idle_Shield_Loop',
+  'Idle_Shield_Break',
+  'Walk_Formal_Loop',
+  'Jog_Fwd_Loop',
+  'Sprint_Loop',
+  'Sword_Idle',
+  'Sword_Attack',
+  'Sword_Block',
+  'Sword_Dash',
+  'Sword_Heavy_Combo',
+  'Sword_Regular_A',
+  'Sword_Regular_B',
+  'Sword_Regular_C',
+  'Sword_Regular_Combo',
+  'Shield_Dash',
+  'Shield_OneShot',
+  'Melee_Hook',
+  'TreeChopping_Loop',
+  'Punch_Jab',
+  'Punch_Cross',
+  'Roll',
+  'OverhandThrow',
+  'Hit_Chest',
+  'Hit_Head',
+  'Hit_Knockback',
+  'NinjaJump_Idle_Loop',
+  'Zombie_Idle_Loop',
+  'Zombie_Walk_Fwd_Loop',
+  'Zombie_Scratch',
+]);
+
+/**
+ * Exclusive acting (attack/movement) & defending (parry/shield/dodge) styles
+ * assigned per enemy archetype so no two character types fight or guard alike.
+ */
+export const ENEMY_COMBAT_PROFILES = {
+  lion_dance: {
+    label: 'Acrobatic Sword Master',
+    defendLabel: 'Katana Cross-Parry & Roll',
+    defendStyle: 'parry_dodge',
+    idleClip: 'Sword_Idle',
+    walkClip: 'Walk_Formal_Loop',
+    runClip: 'Sprint_Loop',
+    attackClips: ['Sword_Regular_Combo', 'Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C', 'Sword_Dash', 'Melee_2H_Attack_Spin'],
+    defendClip: 'Sword_Block',
+    counterClip: 'Melee_Block_Attack',
+    dodgeClip: 'Roll',
+    hitClip: 'Hit_Head',
+    guardBreakClip: 'Hit_Head',
+    attackDuration: 0.62,
+    defendDuration: 0.72,
+    defendCooldown: 2.3,
+    chipScale: 0.25,
+  },
+  hellfire: {
+    label: 'Armored Juggernaut',
+    defendLabel: 'Fortress Shield-Wall & Bash',
+    defendStyle: 'fortress_guard',
+    idleClip: 'Idle_Shield_Loop',
+    walkClip: 'Walking_A',
+    runClip: 'Jog_Fwd_Loop',
+    attackClips: ['Sword_Heavy_Combo', 'TreeChopping_Loop', 'Shield_Dash', 'OverhandThrow'],
+    defendClip: 'Melee_Blocking',
+    counterClip: 'Shield_OneShot',
+    dodgeClip: 'Melee_Block_Hit',
+    hitClip: 'Melee_Block_Hit',
+    guardBreakClip: 'Idle_Shield_Break',
+    attackDuration: 0.74,
+    defendDuration: 1.05,
+    defendCooldown: 2.1,
+    chipScale: 0.0,
+  },
+  warhammer_titan: {
+    label: 'Colossal Titan Berserker',
+    defendLabel: 'Titan Braced Poise & Hook',
+    defendStyle: 'titan_brace',
+    idleClip: 'Zombie_Idle_Loop',
+    walkClip: 'Zombie_Walk_Fwd_Loop',
+    runClip: 'Running_B',
+    attackClips: ['Melee_Hook', 'Sword_Heavy_Combo', 'Melee_2H_Attack_Chop', 'Melee_2H_Attack_Spinning', 'Zombie_Scratch'],
+    defendClip: 'Melee_2H_Idle',
+    counterClip: 'Melee_Hook',
+    dodgeClip: 'Hit_Knockback',
+    hitClip: 'Hit_Knockback',
+    guardBreakClip: 'Hit_Knockback',
+    attackDuration: 0.78,
+    defendDuration: 0.85,
+    defendCooldown: 2.8,
+    chipScale: 0.5,
+  },
+  mannequin: {
+    label: 'Disciplined Duelist & Brawler',
+    defendLabel: 'Tactical Guard & Backstep',
+    defendStyle: 'tactical_dodge',
+    idleClip: 'Idle_FoldArms_Loop',
+    walkClip: 'Walking_A',
+    runClip: 'Running_A',
+    attackClips: ['Punch_Jab', 'Punch_Cross', 'Melee_Unarmed_Attack_Kick', 'Sword_Attack', 'Melee_1H_Attack_Stab', 'Melee_Dualwield_Attack_Slice'],
+    defendClip: 'Melee_Block',
+    counterClip: 'Sword_Dash',
+    dodgeClip: 'Dodge_Backward',
+    hitClip: 'Hit_Chest',
+    guardBreakClip: 'Hit_Chest',
+    attackDuration: 0.56,
+    defendDuration: 0.65,
+    defendCooldown: 2.2,
+    chipScale: 0.35,
+  },
+};
 
 const LIMB_CHILD_MAP = {
   upperArmL: 'forearmL',
@@ -111,107 +280,174 @@ const PARENT_SLOT = {
 let kaykitAnimsPromise = null;
 let kaykitClipBank = null;
 
+const PRIORITY_CLIPS = new Set([
+  'Idle_A', 'Walking_A', 'Running_A', 'Running_B', 'Melee_Blocking', 'Ranged_Bow_Idle', 'Ranged_Bow_Aiming_Idle',
+  'Sword_Idle', 'Idle_Shield_Loop', 'Zombie_Idle_Loop', 'Idle_FoldArms_Loop', 'Walk_Formal_Loop', 'Sprint_Loop', 'Jog_Fwd_Loop',
+]);
+
+async function bakeSourceClipGroup({ gltfs, boneMap, poseName, wantedSet, fps = 24, bank, targetDirs = null }) {
+  const refGltf = gltfs.find(Boolean);
+  if (!refGltf) return null;
+  const srcRoot = refGltf.scene;
+  srcRoot.updateMatrixWorld(true);
+
+  const srcBones = {};
+  srcRoot.traverse((o) => {
+    if (o.isBone && !srcBones[o.name]) srcBones[o.name] = o;
+  });
+  const mixer = new THREE.AnimationMixer(srcRoot);
+
+  const poseClip = refGltf.animations.find((a) => a.name === poseName);
+  if (poseClip) {
+    const act = mixer.clipAction(poseClip);
+    act.play();
+    mixer.update(0);
+    act.stop();
+  }
+  srcRoot.updateMatrixWorld(true);
+
+  const rootInvQ = new THREE.Quaternion();
+  srcRoot.getWorldQuaternion(rootInvQ);
+  rootInvQ.invert();
+
+  const bindWorldInv = {};
+  const srcDirs = {};
+  const _qW = new THREE.Quaternion();
+  const _vW = new THREE.Vector3();
+  const _vC = new THREE.Vector3();
+  for (const slot of KAYKIT_SLOTS) {
+    const b = srcBones[boneMap[slot]];
+    if (!b) continue;
+    b.getWorldQuaternion(_qW);
+    bindWorldInv[slot] = rootInvQ.clone().multiply(_qW).invert();
+  }
+  for (const [slot, childSlot] of Object.entries(LIMB_CHILD_MAP)) {
+    const bA = srcBones[boneMap[slot]];
+    const bB = srcBones[boneMap[childSlot]];
+    if (!bA || !bB) continue;
+    bA.getWorldPosition(_vW);
+    bB.getWorldPosition(_vC);
+    _vC.sub(_vW).applyQuaternion(rootInvQ);
+    if (_vC.lengthSq() > 1e-6) srcDirs[slot] = _vC.normalize().clone();
+  }
+
+  // If aligning a secondary clip pack (e.g. Quaternius UAL1/UAL2) into KayKit T-pose space,
+  // bake the tiny rest-pose limb angle difference once into each bone's track.
+  const qToTarget = {};
+  if (targetDirs) {
+    for (const slot of Object.keys(LIMB_CHILD_MAP)) {
+      if (targetDirs[slot] && srcDirs[slot]) {
+        qToTarget[slot] = new THREE.Quaternion().setFromUnitVectors(targetDirs[slot], srcDirs[slot]);
+      }
+    }
+    if (qToTarget.forearmL) qToTarget.wristL = qToTarget.forearmL;
+    if (qToTarget.forearmR) qToTarget.wristR = qToTarget.forearmR;
+  }
+
+  const hipsRestY = srcBones[boneMap.hips] ? (srcBones[boneMap.hips].getWorldPosition(_vW).y || 0.41) : 0.41;
+  const _qAnim = new THREE.Quaternion();
+
+  const clipList = [];
+  for (const g of gltfs) {
+    if (!g || !g.animations) continue;
+    for (const clip of g.animations) {
+      if (wantedSet.has(clip.name) && !bank[clip.name]) clipList.push(clip);
+    }
+  }
+  // Bake core idle/locomotion clips first, then yield <= 4ms slices so main thread never hitches!
+  clipList.sort((a, b) => (PRIORITY_CLIPS.has(b.name) ? 1 : 0) - (PRIORITY_CLIPS.has(a.name) ? 1 : 0));
+
+  let sliceT0 = performance.now();
+  for (const clip of clipList) {
+    if (bank[clip.name]) continue;
+    const dur = Math.max(0.08, clip.duration);
+    const frameCount = Math.max(2, Math.round(dur * fps) + 1);
+    const tracks = {};
+    for (const slot of KAYKIT_SLOTS) {
+      if (bindWorldInv[slot]) tracks[slot] = new Float32Array(frameCount * 4);
+    }
+    const hipYDelta = new Float32Array(frameCount);
+
+    const action = mixer.clipAction(clip);
+    action.reset().play();
+    for (let fi = 0; fi < frameCount; fi++) {
+      const t = (fi / (frameCount - 1)) * dur;
+      mixer.setTime(t);
+      srcRoot.updateMatrixWorld(true);
+      for (const slot of KAYKIT_SLOTS) {
+        const b = srcBones[boneMap[slot]];
+        const inv = bindWorldInv[slot];
+        if (!b || !inv) continue;
+        b.getWorldQuaternion(_qW);
+        _qAnim.copy(rootInvQ).multiply(_qW).multiply(inv);
+        if (qToTarget[slot]) _qAnim.multiply(qToTarget[slot]);
+        const off = fi * 4;
+        tracks[slot][off] = _qAnim.x;
+        tracks[slot][off + 1] = _qAnim.y;
+        tracks[slot][off + 2] = _qAnim.z;
+        tracks[slot][off + 3] = _qAnim.w;
+      }
+      const hb = srcBones[boneMap.hips];
+      if (hb) {
+        hb.getWorldPosition(_vW);
+        hipYDelta[fi] = ((_vW.y - hipsRestY) / Math.max(0.1, hipsRestY)) * 0.38;
+      }
+    }
+    action.stop();
+    bank[clip.name] = { duration: dur, frameCount, tracks, hipYDelta };
+    if (performance.now() - sliceT0 > 3.5) {
+      await new Promise((r) => setTimeout(r, 0));
+      sliceT0 = performance.now();
+    }
+  }
+  return srcDirs;
+}
+
 export function preloadKayKitAnims() {
   if (kaykitAnimsPromise) return kaykitAnimsPromise;
-  const files = [
+  const kaykitFiles = [
     '/models/character/Rig_Medium_General.glb',
     '/models/character/Rig_Medium_MovementBasic.glb',
     '/models/character/Rig_Medium_MovementAdvanced.glb',
     '/models/character/Rig_Medium_CombatMelee.glb',
     '/models/character/Rig_Medium_CombatRanged.glb',
   ];
-  kaykitAnimsPromise = Promise.all(files.map((u) => gltfLoader.loadAsync(u).catch(() => null)))
-    .then((gltfs) => {
-      const refGltf = gltfs.find(Boolean);
-      if (!refGltf) return null;
-      const srcRoot = refGltf.scene;
-      srcRoot.updateMatrixWorld(true);
-
-      const srcBones = {};
-      srcRoot.traverse((o) => {
-        if (o.isBone && !srcBones[o.name]) srcBones[o.name] = o;
+  const ualFiles = [
+    '/models/character/UAL1_Standard.glb',
+    '/models/character/UAL2_Standard.glb',
+  ];
+  const bank = {};
+  const kkProm = Promise.all(kaykitFiles.map((u) => gltfLoader.loadAsync(u).catch(() => null)))
+    .then(async (kkGltfs) => {
+      const srcDirs = await bakeSourceClipGroup({
+        gltfs: kkGltfs,
+        boneMap: KAYKIT_BONE_MAP,
+        poseName: 'T-Pose',
+        wantedSet: WANTED_KAYKIT_CLIPS,
+        fps: 24,
+        bank,
       });
-      const mixer = new THREE.AnimationMixer(srcRoot);
-
-      const tposeClip = refGltf.animations.find((a) => a.name === 'T-Pose');
-      if (tposeClip) {
-        const act = mixer.clipAction(tposeClip);
-        act.play();
-        mixer.update(0);
-        act.stop();
-      }
-      srcRoot.updateMatrixWorld(true);
-
-      const rootInvQ = new THREE.Quaternion();
-      srcRoot.getWorldQuaternion(rootInvQ);
-      rootInvQ.invert();
-
-      const bindWorldInv = {};
-      const srcDirs = {};
-      const _qW = new THREE.Quaternion();
-      const _vW = new THREE.Vector3();
-      const _vC = new THREE.Vector3();
-      for (const slot of KAYKIT_SLOTS) {
-        const b = srcBones[KAYKIT_BONE_MAP[slot]];
-        if (!b) continue;
-        b.getWorldQuaternion(_qW);
-        bindWorldInv[slot] = rootInvQ.clone().multiply(_qW).invert();
-      }
-      for (const [slot, childSlot] of Object.entries(LIMB_CHILD_MAP)) {
-        const bA = srcBones[KAYKIT_BONE_MAP[slot]];
-        const bB = srcBones[KAYKIT_BONE_MAP[childSlot]];
-        if (!bA || !bB) continue;
-        bA.getWorldPosition(_vW);
-        bB.getWorldPosition(_vC);
-        _vC.sub(_vW).applyQuaternion(rootInvQ);
-        if (_vC.lengthSq() > 1e-6) srcDirs[slot] = _vC.normalize().clone();
-      }
-      const hipsRestY = srcBones.hips ? (srcBones.hips.getWorldPosition(_vW).y || 0.41) : 0.41;
-
-      const bank = { _srcDirs: srcDirs };
-      const fps = 24;
-      const _qAnim = new THREE.Quaternion();
-
-      for (const g of gltfs) {
-        if (!g || !g.animations) continue;
-        for (const clip of g.animations) {
-          if (!WANTED_KAYKIT_CLIPS.has(clip.name) || bank[clip.name]) continue;
-          const dur = Math.max(0.08, clip.duration);
-          const frameCount = Math.max(2, Math.round(dur * fps) + 1);
-          const tracks = {};
-          for (const slot of KAYKIT_SLOTS) {
-            if (bindWorldInv[slot]) tracks[slot] = new Float32Array(frameCount * 4);
-          }
-          const hipYDelta = new Float32Array(frameCount);
-
-          const action = mixer.clipAction(clip);
-          action.reset().play();
-          for (let fi = 0; fi < frameCount; fi++) {
-            const t = (fi / (frameCount - 1)) * dur;
-            mixer.setTime(t);
-            srcRoot.updateMatrixWorld(true);
-            for (const slot of KAYKIT_SLOTS) {
-              const b = srcBones[KAYKIT_BONE_MAP[slot]];
-              const inv = bindWorldInv[slot];
-              if (!b || !inv) continue;
-              b.getWorldQuaternion(_qW);
-              _qAnim.copy(rootInvQ).multiply(_qW).multiply(inv);
-              const off = fi * 4;
-              tracks[slot][off] = _qAnim.x;
-              tracks[slot][off + 1] = _qAnim.y;
-              tracks[slot][off + 2] = _qAnim.z;
-              tracks[slot][off + 3] = _qAnim.w;
-            }
-            if (srcBones.hips) {
-              srcBones.hips.getWorldPosition(_vW);
-              hipYDelta[fi] = (_vW.y - hipsRestY) * 0.85;
-            }
-          }
-          action.stop();
-          bank[clip.name] = { duration: dur, frameCount, tracks, hipYDelta };
-        }
-      }
+      if (!srcDirs) return null;
+      bank._srcDirs = srcDirs;
       kaykitClipBank = bank;
+      return srcDirs;
+    });
+
+  kaykitAnimsPromise = Promise.all([
+    kkProm,
+    Promise.all(ualFiles.map((u) => gltfLoader.loadAsync(u).catch(() => null))),
+  ])
+    .then(async ([srcDirs, ualGltfs]) => {
+      if (!srcDirs) return null;
+      await bakeSourceClipGroup({
+        gltfs: ualGltfs,
+        boneMap: UAL_BONE_MAP,
+        poseName: 'A_TPose',
+        wantedSet: WANTED_UAL_CLIPS,
+        fps: 24,
+        bank,
+        targetDirs: srcDirs,
+      });
       return bank;
     })
     .catch(() => null);
@@ -348,36 +584,23 @@ const MODEL_SPECS = {
       const n = (mat.name || '').toLowerCase();
       const dir = '/models/characters/warhammer_titan/';
       let tex = 'Body_Tex.png';
-      let bump = 'Body_bump.png';
-      let spec = 'Body_specular.png';
       if (n.includes('mask')) {
         tex = 'Mask_Face.png';
-        bump = 'Mask_bump.png';
-        spec = 'Mask_specular.png';
       } else if (n.includes('eyebrow')) {
         tex = 'Eyebrows_Tex.png';
-        bump = 'Eyebrows_bump.png';
-        spec = 'Eyebrows_specular.png';
       } else if (n.includes('eye')) {
         tex = 'Eyes_Tex.png';
-        bump = 'Eyes_bump.png';
-        spec = 'Eyes_specular.png';
       } else if (n.includes('face')) {
         tex = 'Face_Tex.png';
-        bump = 'Face_bump.png';
-        spec = 'Face_specular.png';
       } else if (n.includes('weapon')) {
         tex = 'Weapon_Tex.png';
-        bump = 'Weapon_bump.png';
-        spec = 'Weapon_specular.png';
       }
       mat.map = loadTex(`${dir}${tex}`, true);
-      mat.bumpMap = loadTex(`${dir}${bump}`, false);
-      mat.bumpScale = 0.03;
-      mat.roughnessMap = loadTex(`${dir}${spec}`, false);
+      mat.bumpMap = null;
+      mat.roughnessMap = null;
       mat.color.setHex(0xffffff);
-      mat.metalness = 0.12;
-      mat.roughness = 0.56;
+      mat.metalness = n.includes('weapon') ? 0.42 : 0.10;
+      mat.roughness = n.includes('eye') ? 0.14 : 0.52;
       mat.needsUpdate = true;
     },
   },
@@ -433,10 +656,16 @@ export function preloadFbxCharacter(id) {
   const loadMain = (spec.isGlb ? new GLTFLoader(mgr).loadAsync(spec.url).then((g) => g.scene) : new FBXLoader(mgr).loadAsync(spec.url))
     .then((rootModel) => {
       rootModel.updateMatrixWorld(true);
+      let meshIdx = 0;
       rootModel.traverse((o) => {
         if (!o.isMesh) return;
-        o.castShadow = true;
-        o.receiveShadow = true;
+        const posCount = o.geometry?.attributes?.position?.count || 0;
+        const nm = (o.name || '').toLowerCase();
+        // Cast shadow only from primary body silhouettes (avoids 5x-14x duplicate skinned shadow passes)
+        const skipShadow = /eye|eyebrow|face|mask|fur/i.test(nm) || posCount < 450 || (id === 'hellfire' && meshIdx > 3);
+        o.castShadow = !skipShadow;
+        o.receiveShadow = false;
+        meshIdx++;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         const cloned = mats.map((m) => {
           if (!m) return m;
@@ -511,11 +740,15 @@ export function preloadFbxCharacter(id) {
       }).catch(() => null)
     : Promise.resolve(null);
 
-  const p = Promise.all([loadMain, loadExtra]).then(([model, titanWeapon]) => ({
-    spec,
-    model,
-    titanWeapon,
-  }));
+  const p = Promise.all([loadMain, loadExtra]).then(async ([model, titanWeapon]) => {
+    const rawBox = model ? computeSkinnedBoundsY(model) : null;
+    if (_prewarmRenderer?.compileAsync && _prewarmScene && _prewarmCamera && model) {
+      try {
+        await _prewarmRenderer.compileAsync(model, _prewarmCamera, _prewarmScene);
+      } catch {}
+    }
+    return { spec, model, titanWeapon, rawBox };
+  });
   protoCache.set(id, p);
   return p;
 }
@@ -559,7 +792,7 @@ function computeSkinnedBoundsY(rootObj) {
  *  - Pre-made KayKit motion-captured clip retargeting ('mocap') + Procedural bone fallback ('procedural')
  */
 export function buildFbxRigInstance(id, protoBundle, { targetHeight, isEnemy = false } = {}) {
-  const { spec, model, titanWeapon } = protoBundle;
+  const { spec, model, titanWeapon, rawBox: cachedBox } = protoBundle;
   const variant = getCharacterVariantInfo(id);
   const desiredH = targetHeight || (isEnemy ? variant.enemyHeight : variant.playerHeight);
 
@@ -572,8 +805,11 @@ export function buildFbxRigInstance(id, protoBundle, { targetHeight, isEnemy = f
   const visual = SkeletonUtils.clone(model);
   scaleGroup.add(visual);
 
-  visual.updateMatrixWorld(true);
-  const rawBox = computeSkinnedBoundsY(visual);
+  let rawBox = cachedBox;
+  if (!rawBox) {
+    visual.updateMatrixWorld(true);
+    rawBox = computeSkinnedBoundsY(visual);
+  }
   const rawH = Math.max(0.01, rawBox.max.y - rawBox.min.y);
   const fitScale = desiredH / rawH;
   const centerX = (rawBox.min.x + rawBox.max.x) * 0.5;
@@ -848,13 +1084,14 @@ export function buildFbxRigInstance(id, protoBundle, { targetHeight, isEnemy = f
     }
   }
 
-  function triggerSwing(style = 'sword', combo = 1, duration = 0.28, speedMult = 1.0) {
+  function triggerSwing(style = 'sword', combo = 1, duration = 0.28, speedMult = 1.0, customClipName = null) {
     _anim.swing.active = true;
     _anim.swing.elapsed = 0;
     _anim.swing.duration = duration;
     _anim.swing.combo = combo;
     _anim.swing.style = style;
     _anim.swing.speedMult = speedMult;
+    _anim.swing.clipName = customClipName;
   }
 
   function triggerLandSquash(s = 0.5) {
@@ -882,13 +1119,18 @@ export function buildFbxRigInstance(id, protoBundle, { targetHeight, isEnemy = f
       } else {
         loop = false;
         fixedProgress = p;
-        clipName = _anim.swing.combo === 5
-          ? 'Melee_2H_Attack_Spin'
-          : _anim.swing.combo === 3
-            ? 'Melee_2H_Attack_Chop'
-            : _anim.swing.combo === 2
-              ? 'Melee_1H_Attack_Chop'
-              : 'Melee_1H_Attack_Slice_Diagonal';
+        const custom = _anim.swing.clipName;
+        if (custom && kaykitClipBank?.[custom]) {
+          clipName = custom;
+        } else {
+          clipName = _anim.swing.combo === 5
+            ? 'Melee_2H_Attack_Spin'
+            : _anim.swing.combo === 3
+              ? 'Melee_2H_Attack_Chop'
+              : _anim.swing.combo === 2
+                ? 'Melee_1H_Attack_Chop'
+                : 'Melee_1H_Attack_Slice_Diagonal';
+        }
         const alpha = p > 0.16 && p < 0.85 ? Math.sin(((p - 0.16) / 0.69) * Math.PI) : 0;
         slashArc.visible = alpha > 0.03;
         slashArc.position.set(0, desiredH * 0.58, desiredH * 0.2);
@@ -902,27 +1144,34 @@ export function buildFbxRigInstance(id, protoBundle, { targetHeight, isEnemy = f
     }
 
     if (fixedProgress < 0) {
-      if (state.bowDraw?.drawing) {
+      if (state.hitStagger) {
+        clipName = state.hitClip || 'Hit_A';
+        loop = false;
+      } else if (state.dodging) {
+        clipName = state.dodgeClip || 'Dodge_Backward';
+        loop = false;
+      } else if (state.bowDraw?.drawing) {
         clipName = 'Ranged_Bow_Aiming_Idle';
       } else if ((state.bowDraw?.releaseTimer || 0) > 0) {
         clipName = 'Ranged_Bow_Release';
-      } else if (state.guarding) {
-        clipName = 'Melee_Blocking';
+      } else if (state.defending || state.guarding) {
+        clipName = state.defendClip || 'Melee_Blocking';
       } else if (!state.grounded) {
         clipName = 'Jump_Idle';
       } else if (state.stance === 'crouch' || state.stance === 'prone') {
         clipName = 'Crouching';
       } else if (runRatio > 0.72 || state.dashing) {
-        clipName = 'Running_B';
+        clipName = state.runClip || 'Running_B';
       } else if (runRatio > 0.32) {
-        clipName = 'Running_A';
+        clipName = state.runClip || 'Running_A';
       } else if (speed > 0.25) {
-        clipName = 'Walking_A';
+        clipName = state.walkClip || 'Walking_A';
       } else if (currentWeapon.isRanged) {
         clipName = 'Ranged_Bow_Idle';
       } else {
-        clipName = 'Idle_A';
+        clipName = state.idleClip || 'Idle_A';
       }
+      if (!kaykitClipBank[clipName]) clipName = 'Idle_A';
     }
 
     const clip = kaykitClipBank[clipName] || kaykitClipBank.Idle_A;
@@ -1205,7 +1454,7 @@ export function buildFbxRigInstance(id, protoBundle, { targetHeight, isEnemy = f
       leftWeaponSocket.quaternion.identity();
       return;
     }
-    root.updateMatrixWorld(true);
+    leftWeaponSocket.parent.updateWorldMatrix(true, false);
     leftWeaponSocket.parent.getWorldQuaternion(_qBowParentInv).invert();
     root.getWorldQuaternion(_qBowRoot);
     const aimLift = state.bowDraw?.drawing ? 0.05 : 0.02;
@@ -1246,6 +1495,9 @@ export function buildFbxRigInstance(id, protoBundle, { targetHeight, isEnemy = f
     },
     get comboStep() {
       return _anim.swing.combo;
+    },
+    get activeClipName() {
+      return _anim.lastClipName;
     },
   };
 }
